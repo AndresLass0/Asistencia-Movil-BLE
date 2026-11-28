@@ -47,7 +47,7 @@ La asistencia se valida con la **sesión que abre el docente** y su ventana de r
 | Validación | Resultado |
 |---|---|
 | `flutter analyze --no-pub` | **No issues found** |
-| `flutter test --no-pub` | **117/117 superadas** (incluye matrículas, plan de importación, invitaciones, cancelación y faltas según la matrícula): lógica y cálculos de ambos roles, archivos .xlsx/.csv, acceso del docente (autorizado, no autorizado, sin verificar), recorrido del docente con datos de prueba, verificación de correo (finalizar sesión, excepción manual, justificar, iniciar con duración, crear clase, validaciones) y desbordamientos en 320 dp con texto al 130 % |
+| `flutter test --no-pub` | **119/119 superadas** (incluye matrículas, el bucle de "Verificando tu cuenta docente…", plan de importación, invitaciones, cancelación y faltas según la matrícula): lógica y cálculos de ambos roles, archivos .xlsx/.csv, acceso del docente (autorizado, no autorizado, sin verificar), recorrido del docente con datos de prueba, verificación de correo (finalizar sesión, excepción manual, justificar, iniciar con duración, crear clase, validaciones) y desbordamientos en 320 dp con texto al 130 % |
 | `flutter build apk --debug` | **Compila** (incluye `file_picker` y el canal nativo de la huella del celular). iOS no se puede compilar aquí (no hay Mac) |
 | Revisión visual | Capturas de las pantallas del docente con datos de ejemplo. Corregidos: desplegable de periodo desbordado, "1 faltas", botón partido en dos líneas y datos de ejemplo con riesgo exagerado |
 | Búsqueda institucional | Sin "UN", "SIA", "UNAL", "Nacional", "Amazonía" ni "80 %" en `lib/` |

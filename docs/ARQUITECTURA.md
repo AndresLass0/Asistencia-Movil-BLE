@@ -61,6 +61,7 @@ firestore.rules                   # reglas (se publican desde la consola)
 - sin sesión → `LoginScreen` (no hay modo demostración);
 - con sesión → `EmailVerificationGate`: si el correo no está verificado muestra "Verifica tu correo" (Ya lo verifiqué, Reenviar correo, Cerrar sesión). "Ya lo verifiqué" recarga el usuario y renueva el token para que las reglas vean `email_verified`;
 - verificado → `RoleGate` lee `users/{uid}`: `role == 'teacher'` → `TeacherGate`; si no (o sin perfil) → `HomeScreen`;
+  `RoleGate` abre la lectura del perfil **una sola vez por cuenta** (en su estado). `userChanges()` también emite al renovar el token; si cada reconstrucción abriera una lectura nueva, `TeacherGate` se reiniciaría, renovaría el token otra vez y la app quedaría en un bucle en "Verificando tu cuenta docente…" (prueba en `test/role_gate_test.dart`);
 - `TeacherGate` comprueba `teachers/{correo}` (y de nuevo el correo verificado) antes de mostrar `TeacherHomeScreen`.
 
 ### Roles y permisos

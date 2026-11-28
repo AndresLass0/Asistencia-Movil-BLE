@@ -36,7 +36,12 @@ class AuthGate extends StatelessWidget {
           key: ValueKey('verify-${user.uid}'),
           email: user.email ?? '',
           verified: user.emailVerified,
-          child: RoleGate(user: user),
+          child: RoleGate(
+            key: ValueKey('role-${user.uid}'),
+            uid: user.uid,
+            email: user.email ?? '',
+            displayName: user.displayName ?? '',
+          ),
         );
       },
     );
@@ -49,32 +54,69 @@ class AuthGate extends StatelessWidget {
 /// docente los concede la institución (`teachers/{correo}`) y los aplican
 /// las reglas. Sin perfil (o si no se puede leer) se muestra la vista del
 /// estudiante, como antes.
-class RoleGate extends StatelessWidget {
-  const RoleGate({super.key, required this.user});
+///
+/// La lectura del perfil se abre **una sola vez por cuenta**. `AuthGate` se
+/// reconstruye cada vez que Firebase renueva el token (`userChanges()`); si
+/// cada reconstrucción abriera una lectura nueva, `TeacherGate` se
+/// reiniciaría, volvería a renovar el token y la app quedaría en un bucle en
+/// "Verificando tu cuenta docente…".
+class RoleGate extends StatefulWidget {
+  const RoleGate({
+    super.key,
+    required this.uid,
+    required this.email,
+    this.displayName = '',
+    this.watchProfile = UserProfileService.watch,
+    @visibleForTesting this.viewBuilder,
+  });
 
-  final User user;
+  final String uid;
+  final String email;
+  final String displayName;
+  final Stream<UserProfile?> Function(String uid) watchProfile;
+
+  /// Solo pruebas: reemplaza las vistas reales (que usan Firebase).
+  final Widget Function(UserRole role)? viewBuilder;
+
+  @override
+  State<RoleGate> createState() => _RoleGateState();
+}
+
+class _RoleGateState extends State<RoleGate> {
+  late Stream<UserProfile?> _profile = widget.watchProfile(widget.uid);
+
+  @override
+  void didUpdateWidget(RoleGate old) {
+    super.didUpdateWidget(old);
+    if (old.uid != widget.uid) _profile = widget.watchProfile(widget.uid);
+  }
 
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<UserProfile?>(
-      key: ValueKey(user.uid),
-      stream: UserProfileService.watch(user.uid),
+      stream: _profile,
       builder: (context, snap) {
         if (snap.connectionState == ConnectionState.waiting) {
           return const _Loading();
         }
-        if (!snap.hasError && snap.data?.role == UserRole.teacher) {
+        final teacher = !snap.hasError && snap.data?.role == UserRole.teacher;
+        final custom = widget.viewBuilder;
+        if (custom != null) {
+          return custom(teacher ? UserRole.teacher : UserRole.student);
+        }
+        if (teacher) {
           return TeacherGate(
-            key: ValueKey('teacher-${user.uid}'),
-            uid: user.uid,
-            email: user.email ?? '',
-            authDisplayName: user.displayName ?? '',
+            key: ValueKey('teacher-${widget.uid}'),
+            uid: widget.uid,
+            email: widget.email,
+            authDisplayName: widget.displayName,
           );
         }
         return HomeScreen(
-          uid: user.uid,
-          email: user.email ?? '',
-          authDisplayName: user.displayName ?? '',
+          key: ValueKey('student-${widget.uid}'),
+          uid: widget.uid,
+          email: widget.email,
+          authDisplayName: widget.displayName,
         );
       },
     );
