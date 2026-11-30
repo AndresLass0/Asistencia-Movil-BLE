@@ -75,3 +75,8 @@ docs/images_views_estudiante/
 # a mano en la consola de Firebase).
 docs/
 firestore.rules
+
+# Claves de cuentas de servicio de Firebase (tools/docentes.py): nunca subir.
+tools/*.json
+*serviceAccount*.json
+*-firebase-adminsdk-*.json
