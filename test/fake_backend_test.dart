@@ -74,7 +74,7 @@ void main() {
       await tester.pumpWidget(wrap(home(FakeStudentBackend())));
       await pumpFrames(tester);
       expect(find.textContaining('Modo demostración'), findsNothing);
-      expect(find.text('Hola, Estudiante 👋'), findsOneWidget);
+      expect(find.text('Hola, Estudiante'), findsOneWidget);
       expect(find.text('Programación Competitiva'), findsWidgets);
 
       for (final tab in ['Mis Clases', 'Historial', 'Perfil']) {

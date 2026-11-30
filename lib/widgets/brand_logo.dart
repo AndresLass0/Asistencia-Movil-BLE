@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-import '../core/app_colors.dart';
-
-/// Logo de BioAsistencia (huella dentro de un cuadro redondeado).
+/// Logo de BioAsistencia: la señal de la clase (ondas) y la asistencia
+/// registrada (chulito). Fuente: `assets/logo/logo.svg`; es el mismo diseño
+/// del ícono de la app.
 class BrandLogo extends StatelessWidget {
   const BrandLogo({super.key, this.size = 40});
 
@@ -10,17 +10,14 @@ class BrandLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: AppColors.chip,
-        borderRadius: BorderRadius.circular(size * 0.3),
-      ),
-      child: Icon(
-        Icons.fingerprint,
-        color: AppColors.primary,
-        size: size * 0.65,
+    return Semantics(
+      label: 'BioAsistencia',
+      image: true,
+      child: Image.asset(
+        'assets/logo/logo.png',
+        width: size,
+        height: size,
+        filterQuality: FilterQuality.medium,
       ),
     );
   }

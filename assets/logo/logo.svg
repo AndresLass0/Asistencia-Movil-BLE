@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- BioAsistencia: la señal de la clase sale del celular del docente
+       (ondas a los lados) y el estudiante queda presente (chulito). -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#14924F"/>
+      <stop offset="1" stop-color="#004A25"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="232" fill="url(#bg)"/>
+  <g id="mark">
+    <g transform="translate(512 512)" fill="none" stroke="#FFFFFF" stroke-linecap="round">
+    <path d="M 174.6 -157.2 A 235 235 0 0 1 174.6 157.2" stroke-width="50" opacity="0.9"/>
+    <path d="M -174.6 157.2 A 235 235 0 0 1 -174.6 -157.2" stroke-width="50" opacity="0.9"/>
+    <path d="M 256.4 -230.9 A 345 345 0 0 1 256.4 230.9" stroke-width="50" opacity="0.55"/>
+    <path d="M -256.4 230.9 A 345 345 0 0 1 -256.4 -230.9" stroke-width="50" opacity="0.55"/>
+    </g>
+    <circle cx="512" cy="512" r="150" fill="#FFFFFF"/>
+    <path d="M 444 516 L 494 566 L 586 466" fill="none" stroke="#006B35" stroke-width="44"
+          stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

@@ -84,7 +84,7 @@ void main() {
       await tester.pumpWidget(
         wrap(_dashboard(_data, onRegister: (c) => registered = c)),
       );
-      expect(find.text('Hola, Ana 👋'), findsOneWidget);
+      expect(find.text('Hola, Ana'), findsOneWidget);
       expect(find.text('2 asignaturas'), findsOneWidget);
       expect(find.text('Sesión abierta'), findsOneWidget);
       expect(find.text('Presente'), findsOneWidget); // Bases de Datos hoy
