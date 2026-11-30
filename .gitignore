@@ -70,3 +70,8 @@ docs/images_views_estudiante/
 *.csv
 !test/**/*.xlsx
 !test/**/*.csv
+
+# Solo locales: documentación interna y reglas de Firestore (se publican
+# a mano en la consola de Firebase).
+docs/
+firestore.rules
