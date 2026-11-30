@@ -43,8 +43,8 @@ Si algo falla, el estudiante ve la causa y un **detalle técnico**. Con **Probar
 - **Falta:** una sesión que terminó, en la que el estudiante debía estar (ya era inscrito) y no se registró.
 - **Justificada:** si el docente justifica la inasistencia, deja de contar como falta y el estudiante lo ve al instante. "Falta confirmada" sí cuenta.
 - **Faltas permitidas:** solo existen si la clase las define. Los colores son:
-  - 🟡 **Amarillo:** le queda 1 falta o ninguna.
-  - 🔴 **Rojo:** superó las faltas permitidas (perdió por fallas).
+  - **Amarillo:** le queda 1 falta o ninguna.
+  - **Rojo:** superó las faltas permitidas (perdió por fallas).
 - **Porcentaje:** asistidas ÷ (asistidas + faltas). Las justificadas no entran en la cuenta.
 
 ## 5. Avisos (campana)

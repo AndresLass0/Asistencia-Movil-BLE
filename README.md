@@ -1,6 +1,8 @@
 <div align="center">
 
-# 📡 BioAsistencia
+<img src="assets/logo/logo.png" alt="Logo de BioAsistencia" width="128">
+
+# BioAsistencia
 
 **Registro de asistencia a clase por proximidad Bluetooth**
 Universidad de la Amazonia (UDLA) · Florencia, Colombia
@@ -16,9 +18,9 @@ Universidad de la Amazonia (UDLA) · Florencia, Colombia
 
 El docente abre la sesión de la clase y su celular emite una **señal Bluetooth** que cambia cada 30 segundos. Los estudiantes que están en el aula la captan con su celular y registran la asistencia en segundos. El servidor solo acepta el registro si la sesión está abierta y el código de la señal es válido.
 
-## ✨ Funciones
+## Funciones
 
-| 👩‍🎓 Estudiante | 👨‍🏫 Docente |
+| Estudiante | Docente |
 |---|---|
 | Registra su asistencia con la señal de la clase | Crea sus clases con horario, aula y faltas permitidas |
 | Ve sus clases de hoy, la siguiente y su progreso | Carga la lista desde Excel (.xlsx) o CSV, o invita a mano |
@@ -31,7 +33,7 @@ Ambos roles tienen avisos en la app (campana) y foto de perfil.
 
 Para entender cómo funciona por dentro, lee [**FUNCIONAMIENTO.md**](FUNCIONAMIENTO.md).
 
-## 🚀 Ejecutar
+## Ejecutar
 
 ```bash
 flutter pub get
@@ -42,14 +44,14 @@ flutter test       # pruebas
 
 > Para registrar asistencia hace falta un **celular real** con Bluetooth. En web y escritorio la app abre, pero no puede emitir ni captar la señal.
 
-## 🔥 Configuración de Firebase (una sola vez)
+## Configuración de Firebase (una sola vez)
 
 1. **Authentication:** habilitar *Correo electrónico/contraseña*.
 2. **Firestore Database:** crear la base de datos.
 3. **Firestore → Reglas:** publicar las reglas del proyecto. Las reglas no están en el repositorio: pídeselas al equipo.
 4. **Autorizar a los docentes** (ver abajo).
 
-## 👨‍🏫 Autorizar docentes
+## Autorizar docentes
 
 Un docente solo entra a la vista docente si la institución lo autorizó (documento `teachers/<correo>` con `active: true`). Para no hacerlo a mano en la consola existe un script:
 
@@ -65,9 +67,9 @@ python tools/docentes.py --credenciales clave.json desactivar ana.perez@udla.edu
 
 Después, el docente se registra en la app como **Docente** con ese correo y lo verifica.
 
-> ⚠️ La clave `.json` da acceso total al proyecto: **nunca la subas a GitHub**. `.gitignore` ya ignora `tools/*.json`.
+> **Importante:** la clave `.json` da acceso total al proyecto: **nunca la subas a GitHub**. `.gitignore` ya ignora `tools/*.json`.
 
-## 🧱 Tecnologías
+## Tecnologías
 
 - **Flutter / Dart:** una sola app para Android e iOS.
 - **Firebase Authentication:** cuentas con correo `@udla.edu.co` verificado.
@@ -75,7 +77,7 @@ Después, el docente se registra en la app como **Docente** con ese correo y lo 
 - **universal_ble:** emisión y detección de la señal de la clase.
 - **pdf / printing:** reportes e historial en PDF.
 
-## 📁 Estructura
+## Estructura
 
 ```
 lib/
@@ -86,4 +88,5 @@ lib/
 └── widgets/    componentes compartidos
 test/           pruebas con datos y Bluetooth simulados
 tools/          scripts de administración (docentes)
+assets/logo/    logo de la app (logo.svg es la fuente)
 ```

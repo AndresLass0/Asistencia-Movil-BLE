@@ -51,7 +51,7 @@ class DashboardTab extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Hola, $firstName 👋',
+            'Hola, $firstName',
             style: const TextStyle(fontSize: 27, fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 4),
