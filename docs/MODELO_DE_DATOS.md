@@ -120,6 +120,9 @@ updatedAt: timestamp (hora del servidor)
 ```
 Desde el 2026-11-29 (decisión del usuario): una inasistencia **justificada no cuenta como falta** ni en el porcentaje, para el estudiante (en tiempo real: lee `justifications where email == su correo`) y para el docente (reportes, colores, alerta temprana). "Falta confirmada" sigue contando.
 
+### Foto de perfil (`users/{uid}.photo`)
+JPEG de 256×256 en base64 (≤ 150 000 caracteres en las reglas). Se guarda en Firestore porque Cloud Storage exige el plan Blaze. Solo la ve el propio usuario (avatar).
+
 ### `incidents/{autoId}`
 ```
 studentUid: string      email: string          courseId: string       sessionId?: string

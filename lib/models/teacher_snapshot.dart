@@ -96,7 +96,7 @@ class CourseReport {
   final Course course;
   final List<CourseSession> heldSessions;
 
-  /// Estudiantes matriculados ahora.
+  /// Estudiantes inscritos ahora (sin los "por confirmar").
   final int enrolled;
 
   /// Asistencias en las sesiones realizadas.
@@ -291,9 +291,10 @@ class TeacherSnapshot {
       if (e.status.isCurrent) e,
   ];
 
-  /// Matriculados ahora (lista oficial; cuentan en planillas y reportes).
-  int enrolledCount(String courseId) =>
-      enrollmentsOf(courseId).where((e) => e.isActive).length;
+  /// Estudiantes de la asignatura para resúmenes y reportes: solo los
+  /// **inscritos** (matriculados que ya entraron a la app). Los "por
+  /// confirmar" no cuentan (decisión del 2026-11-29).
+  int enrolledCount(String courseId) => joinedCount(courseId);
 
   /// Inscritos de verdad: matriculados que ya entraron a la app.
   int joinedCount(String courseId) =>
@@ -382,7 +383,7 @@ class TeacherSnapshot {
     }
     final standings = <StudentStanding>[
       for (final st in enrollmentsOf(course.id))
-        if (st.isActive)
+        if (st.isJoined)
           () {
             var attended = 0, absences = 0;
             for (final s in held) {

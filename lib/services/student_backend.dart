@@ -42,6 +42,9 @@ abstract class StudentBackend {
   });
   Future<void> updateSettings(String uid, UserSettings settings);
   Future<void> updateBleEnabled(String uid, bool enabled);
+
+  /// Foto de perfil en base64 (null = quitarla).
+  Future<void> updatePhoto(String uid, String? photo);
   Future<void> signOut();
 }
 
@@ -111,6 +114,10 @@ class FirebaseStudentBackend extends StudentBackend {
   @override
   Future<void> updateBleEnabled(String uid, bool enabled) =>
       UserProfileService.updateBleEnabled(uid, enabled);
+
+  @override
+  Future<void> updatePhoto(String uid, String? photo) =>
+      UserProfileService.updatePhoto(uid, photo);
 
   @override
   Future<void> signOut() => FirebaseAuth.instance.signOut();

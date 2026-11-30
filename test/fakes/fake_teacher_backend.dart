@@ -381,6 +381,18 @@ class FakeTeacherBackend extends TeacherBackend {
   }
 
   @override
+  Future<bool> isRegistered(String email, String code) async {
+    return registeredCodes[code] == email.trim().toLowerCase();
+  }
+
+  /// Última foto guardada (para las pruebas).
+  String? photo;
+
+  @override
+  Future<void> updatePhoto(String uid, String? photo) async =>
+      this.photo = photo;
+
+  @override
   Future<void> markIncidentSeen(Incident incident) async {
     final i = _incidents.indexWhere((x) => x.id == incident.id);
     if (i >= 0) _incidents[i] = _incidents[i].markSeen();

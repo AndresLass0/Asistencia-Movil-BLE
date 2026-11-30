@@ -65,6 +65,7 @@ class UserProfile {
     this.semester,
     this.campus = '',
     this.settings = const UserSettings(),
+    this.photo = '',
   });
 
   final String name;
@@ -77,6 +78,10 @@ class UserProfile {
   final int? semester;
   final String campus;
   final UserSettings settings;
+
+  /// Foto de perfil: JPEG pequeño (256×256) en base64; '' = sin foto. Se
+  /// guarda en el perfil porque Cloud Storage exige el plan Blaze.
+  final String photo;
 
   factory UserProfile.fromMap(Map<String, dynamic> map) {
     final semester = map['semester'];
@@ -91,6 +96,7 @@ class UserProfile {
       semester: semester is int && semester > 0 ? semester : null,
       campus: map['campus'] as String? ?? '',
       settings: UserSettings.fromMap(map['settings']),
+      photo: map['photo'] as String? ?? '',
     );
   }
 

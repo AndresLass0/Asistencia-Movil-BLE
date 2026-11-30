@@ -309,6 +309,7 @@ class FakeStudentBackend extends StudentBackend {
     String? campus,
     UserSettings? settings,
     bool? bleEnabled,
+    String? photo,
   }) => UserProfile(
     name: _profile.name,
     email: _profile.email,
@@ -320,6 +321,7 @@ class FakeStudentBackend extends StudentBackend {
     semester: clearSemester ? null : (semester ?? _profile.semester),
     campus: campus ?? _profile.campus,
     settings: settings ?? _profile.settings,
+    photo: photo ?? _profile.photo,
   );
 
   @override
@@ -344,6 +346,10 @@ class FakeStudentBackend extends StudentBackend {
   @override
   Future<void> updateBleEnabled(String uid, bool enabled) async =>
       _setProfile(_copy(bleEnabled: enabled));
+
+  @override
+  Future<void> updatePhoto(String uid, String? photo) async =>
+      _setProfile(_copy(photo: photo ?? ''));
 
   @override
   Future<void> signOut() async {}

@@ -13,6 +13,7 @@ import '../../models/incident.dart';
 import '../../models/teacher_snapshot.dart';
 import '../../models/user_profile.dart';
 import '../../services/class_signal.dart';
+import '../../services/profile_photo.dart';
 import '../../services/report_service.dart';
 import '../../services/teacher_backend.dart';
 import '../../widgets/home_header.dart';
@@ -92,18 +93,17 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
 
   @override
   void dispose() {
+    ProfilePhoto.clear(); // al cerrar sesión no queda la foto de otro
     _unsubscribe();
     _state.dispose();
     super.dispose();
   }
 
   void _subscribe() {
-    _profileSub = widget.backend
-        .watchProfile(widget.uid)
-        .listen(
-          (p) => setState(() => _profile = p),
-          onError: (_) => setState(() => _profile = null),
-        );
+    _profileSub = widget.backend.watchProfile(widget.uid).listen((p) {
+      ProfilePhoto.show(p?.photo ?? '');
+      setState(() => _profile = p);
+    }, onError: (_) => setState(() => _profile = null));
     _dataSub = widget.backend.watch(widget.uid).listen((d) {
       _announceAlerts(d);
       _setState(TeacherState.data(d));
@@ -504,6 +504,7 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
         );
       default:
         return TeacherProfileTab(
+          uid: widget.uid,
           displayName: _name,
           email: widget.email,
           profile: _profile,

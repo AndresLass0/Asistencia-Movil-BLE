@@ -209,7 +209,23 @@ void main() {
       await pumpFrames(tester);
       await tester.tap(find.text('Invitar a la clase'));
       await pumpFrames(tester);
+      final mainList = find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.text('Crear clase con 1 estudiantes'),
+        300,
+        scrollable: mainList,
+      );
       expect(find.text('Crear clase con 1 estudiantes'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Por confirmar (1)'),
+        -300,
+        scrollable: mainList,
+      );
       expect(find.text('Por confirmar (1)'), findsOneWidget);
       expect(find.text('La invitación se enviará al guardar'), findsOneWidget);
 
@@ -240,6 +256,12 @@ void main() {
             .currentListOf(c.id)
             .any((e) => e.status == EnrollmentStatus.invited),
       );
+      // Los invitados ya crearon su cuenta (su código está registrado).
+      for (final e in data.currentListOf(course.id)) {
+        if (e.status == EnrollmentStatus.invited) {
+          backend.registeredCodes[e.code] = e.email;
+        }
+      }
       await tester.pumpWidget(
         wrap(
           CourseFormScreen(
@@ -253,7 +275,7 @@ void main() {
       await pumpFrames(tester);
       final awaiting = data.awaitingCount(course.id);
       expect(find.text('Por confirmar ($awaiting)'), findsOneWidget);
-      expect(find.text('Invitación enviada · aún no la recibe'), findsWidgets);
+      expect(find.text('Registrado · aún no abre la invitación'), findsWidgets);
 
       // Invitar: queda guardado sin pulsar "Guardar cambios".
       await tester.enterText(
@@ -340,6 +362,41 @@ void main() {
         awaiting > 1 ? findsOneWidget : findsNothing,
       );
       expect(find.text('Invitación enviada · aún no la recibe'), findsNothing);
+    });
+
+    testWidgets('verificar: avisa si todavía no se ha registrado', (
+      tester,
+    ) async {
+      useTallView(tester);
+      final backend = FakeTeacherBackend();
+      final data = (await tester.runAsync(() => backend.watch('x').first))!;
+      final course = data.courses.firstWhere(
+        (c) => data
+            .currentListOf(c.id)
+            .any((e) => e.status == EnrollmentStatus.invited),
+      );
+      await tester.pumpWidget(
+        wrap(
+          CourseFormScreen(
+            backend: backend,
+            teacherName: 'Docente',
+            course: course,
+            enrollments: data.enrollmentsOf(course.id),
+          ),
+        ),
+      );
+      await pumpFrames(tester);
+      expect(find.text('No se ha registrado en la app'), findsWidgets);
+      final verify = find.text('Verificar').first;
+      await tester.ensureVisible(verify);
+      await pumpFrames(tester);
+      await tester.tap(verify);
+      await pumpFrames(tester);
+      expect(
+        find.textContaining('todavía no se ha registrado'),
+        findsOneWidget,
+      );
+      expect(backend.renewed, isEmpty);
     });
 
     testWidgets('invitar: el código debe ser de esa cuenta', (tester) async {

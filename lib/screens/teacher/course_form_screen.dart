@@ -1,7 +1,6 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/ui_messages.dart';
@@ -106,6 +105,7 @@ class _CourseFormScreenState extends State<CourseFormScreen> {
     super.initState();
     _initialFields = _fieldsSignature();
     widget.state?.addListener(_onData);
+    _refreshRegistrations();
   }
 
   /// Lo guardado cambió (p. ej. el estudiante aceptó): [_base] refleja
@@ -115,6 +115,7 @@ class _CourseFormScreenState extends State<CourseFormScreen> {
     final data = widget.state?.value.data;
     if (!_isEdit || data == null || !mounted) return;
     setState(() => _base = [...data.enrollmentsOf(_courseId)]);
+    _refreshRegistrations();
   }
 
   String _fieldsSignature() => [
@@ -370,6 +371,7 @@ class _CourseFormScreenState extends State<CourseFormScreen> {
         ..add(change.target);
       _removed.remove(entry.email);
     });
+    _refreshRegistrations();
     return true;
   }
 
@@ -396,23 +398,54 @@ class _CourseFormScreenState extends State<CourseFormScreen> {
     });
   }
 
-  /// Matriculado (del Excel) que aún no entra a la app: la app no puede
-  /// avisarle, así que se copia un mensaje para enviárselo por otro medio.
-  Future<void> _copyJoinMessage(Enrollment e) async {
-    final course = _name.text.trim();
-    await Clipboard.setData(
-      ClipboardData(
-        text:
-            'Hola, ${e.name}. Estás en la lista de '
-            '${course.isEmpty ? 'una clase' : course} en BioAsistencia. '
-            'Descarga la app y crea tu cuenta con tu correo ${e.email} '
-            'para registrar tu asistencia.',
-      ),
-    );
-    if (mounted) {
+  /// Si cada "por confirmar" ya creó su cuenta (null = aún no se sabe).
+  final Map<String, bool> _registered = {};
+  final Set<String> _checking = {};
+
+  /// Comprueba en segundo plano quién de "por confirmar" ya se registró.
+  void _refreshRegistrations() {
+    if (!_isEdit) return;
+    for (final e in _base) {
+      if (!e.awaitingStudent || e.delivered) continue;
+      if (_registered.containsKey(e.email) || !_checking.add(e.email)) {
+        continue;
+      }
+      widget.backend
+          .isRegistered(e.email, e.code)
+          .then((r) {
+            if (mounted) setState(() => _registered[e.email] = r);
+          })
+          .catchError((Object _) {})
+          .whenComplete(() => _checking.remove(e.email));
+    }
+  }
+
+  /// "Verificar": si ya se registró, se le envía la invitación (aviso en su
+  /// app); si no, se informa que todavía no se ha registrado.
+  Future<void> _verify(Enrollment e) async {
+    final bool registered;
+    try {
+      registered = await widget.backend.isRegistered(e.email, e.code);
+    } catch (_) {
+      if (mounted) {
+        showAppMessage(context, 'No se pudo comprobar. Revisa tu conexión.');
+      }
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _registered[e.email] = registered);
+    if (!registered) {
       showAppMessage(
         context,
-        'Mensaje copiado. Envíaselo a ${e.name} por correo o chat.',
+        '${e.name} todavía no se ha registrado en la app.',
+      );
+    } else if (e.status == EnrollmentStatus.invited) {
+      await _renew(e);
+    } else {
+      showAppMessage(
+        context,
+        '${e.name} ya se registró: verá la clase y un aviso en su app al '
+        'entrar.',
       );
     }
   }
@@ -617,23 +650,31 @@ class _CourseFormScreenState extends State<CourseFormScreen> {
       detail = invited
           ? 'La invitación se enviará al guardar'
           : 'Se agregará al guardar';
-    } else if (invited) {
-      detail = e.delivered
-          ? 'Invitación recibida · sin responder'
-          : 'Invitación enviada · aún no la recibe';
+    } else if (invited && e.delivered) {
+      detail = 'Invitación recibida · sin responder';
     } else {
-      detail = 'Aún no entra a la app con su cuenta';
+      final registered = _registered[e.email];
+      detail = registered == false
+          ? 'No se ha registrado en la app'
+          : registered == true
+          ? (invited
+                ? 'Registrado · aún no abre la invitación'
+                : 'Registrado · aún no entra a la app')
+          : (invited
+                ? 'Invitación enviada · aún no la recibe'
+                : 'Aún no entra a la app con su cuenta');
     }
     Widget? action;
-    if (saved && invited) {
+    if (saved && invited && (e.delivered || _registered[e.email] == true)) {
       action = TextButton(
         onPressed: () => _renew(e),
         child: const Text('Reinvitar'),
       );
     } else if (saved) {
+      // Comprueba si ya se registró: si sí, se le envía la invitación.
       action = TextButton(
-        onPressed: () => _copyJoinMessage(e),
-        child: const Text('Avisar'),
+        onPressed: () => _verify(e),
+        child: const Text('Verificar'),
       );
     }
     return ListTile(

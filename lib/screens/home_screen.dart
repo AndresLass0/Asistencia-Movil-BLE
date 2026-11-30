@@ -10,6 +10,7 @@ import '../models/academic_snapshot.dart';
 import '../models/course.dart';
 import '../models/enrollment.dart';
 import '../models/user_profile.dart';
+import '../services/profile_photo.dart';
 import '../services/report_service.dart';
 import '../services/student_backend.dart';
 import '../widgets/app_bottom_nav.dart';
@@ -70,6 +71,9 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _attendanceResolved = false;
   int _attendanceRun = 0;
 
+  /// Matrículas nuevas ya anunciadas ("Te inscribieron en…").
+  final Set<String> _announcedJoins = {};
+
   /// Sesiones abiertas ya conocidas (para avisar solo de las nuevas).
   Set<String>? _knownOpenSessions;
 
@@ -93,6 +97,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    ProfilePhoto.clear(); // al cerrar sesión no queda la foto de otro
     _unsubscribe();
     _academic.dispose();
     super.dispose();
@@ -100,13 +105,14 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _subscribe() {
     final uid = widget.uid;
-    _profileSub = widget.backend
-        .watchProfile(uid)
-        .listen(
-          (p) => setState(() => _profile = p),
-          // Sin perfil (reglas o red): la app sigue funcionando sin él.
-          onError: (_) => setState(() => _profile = null),
-        );
+    _profileSub = widget.backend.watchProfile(uid).listen(
+      (p) {
+        ProfilePhoto.show(p?.photo ?? '');
+        setState(() => _profile = p);
+      },
+      // Sin perfil (reglas o red): la app sigue funcionando sin él.
+      onError: (_) => setState(() => _profile = null),
+    );
     _academicSub = widget.backend
         .watchAcademic(widget.email)
         .listen(
@@ -138,12 +144,42 @@ class _HomeScreenState extends State<HomeScreen> {
       if (fresh.isNotEmpty) _announceSession(fresh.first);
     }
     _knownOpenSessions = pending;
+    _announceJoins(data);
     _setAcademic(AcademicState.data(data));
 
     // Si se entró a Asistencia antes de tener datos, se elige ahora (una vez).
     if (_index == AppBottomNav.attendanceIndex && !_attendanceResolved) {
       _resolveAttendance(null);
     }
+  }
+
+  /// El docente lo inscribió (p. ej. con la lista del Excel) y es la
+  /// primera vez que la app lo recibe: se avisa una vez.
+  void _announceJoins(AcademicSnapshot data) {
+    if (!mounted) return;
+    final fresh = [
+      for (final e in data.enrollments)
+        if (e.isActive && !e.delivered && _announcedJoins.add(e.id))
+          data.courseById(e.courseId),
+    ].whereType<Course>().toList();
+    if (fresh.isEmpty) return;
+    final c = fresh.first;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            fresh.length == 1
+                ? 'Te inscribieron en ${c.name}'
+                      '${c.teacherName.isEmpty ? '' : ' (Prof. ${c.teacherName})'}.'
+                : 'Te inscribieron en ${fresh.length} asignaturas.',
+          ),
+          action: SnackBarAction(
+            label: 'Ver',
+            onPressed: () => fresh.length == 1 ? _openCourse(c) : _goTo(1),
+          ),
+        ),
+      );
   }
 
   void _announceSession(Course course) {

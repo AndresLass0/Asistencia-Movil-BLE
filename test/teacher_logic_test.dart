@@ -251,6 +251,28 @@ void main() {
   });
 
   group('TeacherSnapshot', () {
+    test('resumen del periodo: solo cuentan los inscritos', () {
+      final data = snapshot(
+        enrollments: [
+          student(1),
+          student(2),
+          student(5).copyWith(clearStudentSeen: true), // del Excel, sin app
+          student(
+            4,
+            status: EnrollmentStatus.invited,
+            source: EnrollmentSource.manual,
+          ),
+        ],
+      );
+      expect(data.summary(null).students, 2);
+      expect(data.enrolledCount(course.id), 2);
+      final emails = data
+          .reportForCourse(course)
+          .standings
+          .map((s) => s.student.email);
+      expect(emails, unorderedEquals([mail(1), mail(2)]));
+    });
+
     test('sesión abierta: solo los inscritos (no los por confirmar)', () {
       final data = snapshot(
         enrollments: [

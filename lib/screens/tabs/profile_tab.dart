@@ -11,11 +11,11 @@ import '../../models/class_signal_code.dart';
 import '../../models/user_profile.dart';
 import '../../services/student_backend.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/editable_avatar.dart';
 import '../../widgets/primary_button.dart';
 import '../../widgets/section_header.dart';
 import '../../widgets/signal_diagnostic_dialog.dart';
 import '../../widgets/status_chip.dart';
-import '../../widgets/user_avatar.dart';
 
 /// Pestaña "Perfil": identidad, información académica, proximidad,
 /// alertas y cierre de sesión.
@@ -134,14 +134,8 @@ class ProfileTab extends StatelessWidget {
             padding: const EdgeInsets.all(22),
             child: Column(
               children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: AppColors.chip,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white, width: 4),
-                  ),
-                  child: const UserAvatar(size: 96),
+                EditableAvatar(
+                  onSave: (photo) => backend.updatePhoto(uid, photo),
                 ),
                 const SizedBox(height: 12),
                 Text(

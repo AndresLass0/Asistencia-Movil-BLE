@@ -77,7 +77,11 @@ service cloud.firestore {
       allow update: if signedIn()
         && request.auth.uid == uid
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['program', 'semester', 'campus', 'settings', 'bleEnabled'])
+             .hasOnly(['program', 'semester', 'campus', 'settings', 'bleEnabled', 'photo'])
+        // Foto de perfil: JPEG pequeño en base64 (la app la reduce a 256 px).
+        && (!('photo' in request.resource.data)
+            || (request.resource.data.photo is string
+                && request.resource.data.photo.size() <= 150000))
         && (!('program' in request.resource.data) || request.resource.data.program is string)
         && (!('campus' in request.resource.data) || request.resource.data.campus is string)
         && (!('semester' in request.resource.data)

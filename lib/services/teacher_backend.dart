@@ -57,6 +57,12 @@ abstract class TeacherBackend {
   /// El docente vio el aviso de rechazo o cancelación.
   Future<void> markAlertSeen(Enrollment enrollment);
 
+  /// Foto de perfil en base64 (null = quitarla).
+  Future<void> updatePhoto(String uid, String? photo);
+
+  /// Si la persona con [email] (y [code]) ya creó su cuenta en la app.
+  Future<bool> isRegistered(String email, String code);
+
   /// El docente vio el mensaje (incidencia) de un estudiante.
   Future<void> markIncidentSeen(Incident incident);
 
@@ -346,6 +352,17 @@ class FirebaseTeacherBackend extends TeacherBackend {
       .doc(enrollment.id)
       .update({'teacherSeen': true})
       .timeout(_timeout);
+
+  @override
+  Future<void> updatePhoto(String uid, String? photo) =>
+      UserProfileService.updatePhoto(uid, photo);
+
+  @override
+  Future<bool> isRegistered(String email, String code) async {
+    // Registrado = su código (codes/{código}) es de esa misma cuenta.
+    if (code.isEmpty) return false;
+    return await emailForCode(code) == email.trim().toLowerCase();
+  }
 
   @override
   Future<void> markIncidentSeen(Incident incident) => _db
