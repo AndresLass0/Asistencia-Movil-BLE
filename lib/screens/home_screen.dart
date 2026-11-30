@@ -14,6 +14,7 @@ import '../services/report_service.dart';
 import '../services/student_backend.dart';
 import '../widgets/app_bottom_nav.dart';
 import '../widgets/home_header.dart';
+import '../widgets/invitation_card.dart';
 import 'course_detail_screen.dart';
 import 'tabs/attendance_tab.dart';
 import 'tabs/classes_tab.dart';
@@ -245,10 +246,44 @@ class _HomeScreenState extends State<HomeScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: Text('¿Cancelar ${course.name}?'),
-        content: const Text(
-          'Dejarás de aparecer en la lista de la clase y no podrás registrar '
-          'asistencia. Tu historial se conserva y el docente recibirá un '
-          'aviso. Para volver, el docente tendrá que invitarte de nuevo.',
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.dangerSoft,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.warning_amber_rounded, color: AppColors.danger),
+                    SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Si cancelas, no podrás volver a matricularte en esta '
+                        'asignatura. El docente tampoco podrá invitarte de '
+                        'nuevo.',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.required,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Dejarás de aparecer en la lista de la clase y no podrás '
+                'registrar asistencia. Tu historial se conserva y el docente '
+                'recibirá un aviso.',
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(
@@ -271,89 +306,83 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// Avisos (campana). Escucha los datos: la lista cambia sola mientras
+  /// está abierta (p. ej. si llega una invitación o se abre una sesión).
   void _showOpenSessions() {
-    final data = _academic.value.data;
-    final pending = data?.pendingOpenCourses ?? const <Course>[];
-    final invitations = data?.invitations ?? const <CourseInvitation>[];
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (sheetContext) => SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+      builder: (sheetContext) => ValueListenableBuilder<AcademicState>(
+        valueListenable: _academic,
+        builder: (_, state, _) => _alertsSheet(sheetContext, state.data),
+      ),
+    );
+  }
+
+  Widget _alertsSheet(BuildContext sheetContext, AcademicSnapshot? data) {
+    final pending = data?.pendingOpenCourses ?? const <Course>[];
+    final invitations = data?.invitations ?? const <CourseInvitation>[];
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Avisos',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 8),
+            if (pending.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: Text(
+                  'No hay sesiones abiertas pendientes de registro en tus '
+                  'asignaturas.',
+                  style: TextStyle(color: AppColors.textMuted),
+                ),
+              ),
+            for (final c in pending)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.sensors, color: AppColors.primary),
+                title: Text(
+                  c.name,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text(
+                  c.location.isEmpty
+                      ? 'El docente abrió la sesión'
+                      : c.location,
+                ),
+                trailing: FilledButton(
+                  onPressed: () {
+                    Navigator.pop(sheetContext);
+                    _registerAttendance(c);
+                  },
+                  child: const Text('Registrar'),
+                ),
+              ),
+            if (invitations.isNotEmpty) ...[
+              const SizedBox(height: 12),
               const Text(
-                'Avisos',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                'Invitaciones',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 8),
-              if (pending.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 12),
-                  child: Text(
-                    'No hay sesiones abiertas pendientes de registro en tus '
-                    'asignaturas.',
-                    style: TextStyle(color: AppColors.textMuted),
+              for (final inv in invitations)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: InvitationCard(
+                    invitation: inv,
+                    onAccept: () => _respondInvitation(inv, true),
+                    onDecline: () => _respondInvitation(inv, false),
                   ),
                 ),
-              for (final c in pending)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.sensors, color: AppColors.primary),
-                  title: Text(
-                    c.name,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: Text(
-                    c.location.isEmpty
-                        ? 'El docente abrió la sesión'
-                        : c.location,
-                  ),
-                  trailing: FilledButton(
-                    onPressed: () {
-                      Navigator.pop(sheetContext);
-                      _registerAttendance(c);
-                    },
-                    child: const Text('Registrar'),
-                  ),
-                ),
-              if (invitations.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                const Text(
-                  'Invitaciones',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-                ),
-                for (final inv in invitations)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(
-                      Icons.mail_outline,
-                      color: AppColors.primary,
-                    ),
-                    title: Text(
-                      inv.course.name,
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    subtitle: Text(
-                      inv.course.teacherName.isEmpty
-                          ? 'Te invitaron a esta clase'
-                          : 'Prof. ${inv.course.teacherName} te invitó',
-                    ),
-                    trailing: FilledButton(
-                      onPressed: () {
-                        Navigator.pop(sheetContext);
-                        _respondInvitation(inv, true);
-                      },
-                      child: const Text('Aceptar'),
-                    ),
-                  ),
-              ],
             ],
-          ),
+          ],
         ),
       ),
     );

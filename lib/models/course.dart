@@ -117,6 +117,18 @@ class RosterEntry {
 /// Asignatura (`courses/{id}`): un grupo de una materia con un docente. La
 /// lista de estudiantes está en `enrollments` (ver [Enrollment]); el
 /// estudiante ve la asignatura si tiene una matrícula con su correo.
+/// Situación de faltas frente a `Course.maxAbsences`.
+enum AbsenceLevel {
+  /// Sin margen definido o con 2 faltas o más disponibles.
+  ok,
+
+  /// Le queda 1 falta o ninguna (una más y la pierde): amarillo.
+  warning,
+
+  /// Superó las faltas permitidas (perdió por fallas): rojo.
+  lost,
+}
+
 class Course {
   const Course({
     required this.id,
@@ -153,6 +165,15 @@ class Course {
   /// Faltas permitidas, si la institución/docente lo definió para la
   /// asignatura. Si es null no se muestra ningún margen ni alerta.
   final int? maxAbsences;
+
+  /// Situación con [absences] faltas. Sin `maxAbsences` siempre es `ok`.
+  AbsenceLevel absenceLevel(int absences) {
+    final max = maxAbsences;
+    if (max == null) return AbsenceLevel.ok;
+    if (absences > max) return AbsenceLevel.lost;
+    if (max - absences <= 1) return AbsenceLevel.warning;
+    return AbsenceLevel.ok;
+  }
 
   /// Docente dueño de la asignatura (vacío si se creó desde la consola).
   final String teacherUid;

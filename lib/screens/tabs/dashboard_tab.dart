@@ -97,36 +97,41 @@ class DashboardTab extends StatelessWidget {
     );
   }
 
-  /// Alertas para asignaturas con margen de faltas definido y ≤ 1 restante.
+  /// Alertas para asignaturas con margen de faltas definido: amarillo si le
+  /// queda 1 falta o ninguna; rojo si ya superó las permitidas.
   List<Widget> _riskCards(AcademicSnapshot data) {
     final cards = <Widget>[];
     for (final c in data.currentCourses) {
       final max = c.maxAbsences;
       if (max == null) continue;
-      final remaining = max - data.statsFor(c).absences;
-      if (remaining > 1) continue;
+      final absences = data.statsFor(c).absences;
+      final level = c.absenceLevel(absences);
+      if (level == AbsenceLevel.ok) continue;
+      final lost = level == AbsenceLevel.lost;
+      final remaining = max - absences;
+      final text = lost
+          ? '${c.name}: perdiste la asignatura por fallas '
+                '($absences faltas de $max permitidas).'
+          : remaining <= 0
+          ? '${c.name}: ya usaste las $max faltas permitidas. Con una más '
+                'pierdes la asignatura.'
+          : '${c.name}: te queda 1 falta de las $max permitidas.';
       cards.add(
         Padding(
           padding: const EdgeInsets.only(bottom: 18),
           child: AppCard(
             elevated: false,
-            color: AppColors.dangerSoft,
+            color: lost ? AppColors.dangerSoft : AppColors.warningSoft,
             padding: const EdgeInsets.all(14),
             child: Row(
               children: [
-                const Icon(
-                  Icons.warning_amber_rounded,
-                  color: AppColors.danger,
+                Icon(
+                  lost ? Icons.error_outline : Icons.warning_amber_rounded,
+                  color: lost ? AppColors.danger : AppColors.warning,
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Text(
-                    remaining <= 0
-                        ? '${c.name}: alcanzaste el máximo de $max faltas '
-                              'definido para la asignatura.'
-                        : '${c.name}: te queda 1 falta del máximo de $max.',
-                    style: const TextStyle(fontSize: 13),
-                  ),
+                  child: Text(text, style: const TextStyle(fontSize: 13)),
                 ),
               ],
             ),

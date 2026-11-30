@@ -2,6 +2,7 @@ import 'attendance_record.dart';
 import 'course.dart';
 import 'course_session.dart';
 import 'enrollment.dart';
+import 'justification.dart';
 
 /// Estado de una clase programada para hoy según la hora actual.
 enum ClassTimeStatus { upcoming, inProgress, finished }
@@ -37,14 +38,20 @@ class CourseStats {
   const CourseStats({
     required this.attended,
     required this.absences,
+    this.justified = 0,
     this.openSession,
     this.openSessionRecord,
   });
 
+  /// Inasistencias que el docente justificó: no cuentan como falta ni en el
+  /// porcentaje (decisión del 2026-11-29).
+  final int justified;
+
   /// Sesiones con asistencia registrada.
   final int attended;
 
-  /// Sesiones cerradas sin asistencia registrada.
+  /// Sesiones cerradas sin asistencia en las que debía estar (sin las
+  /// justificadas).
   final int absences;
 
   /// Sesión abierta ahora (si hay).
@@ -96,6 +103,7 @@ class AcademicSnapshot {
     required List<CourseSession> sessions,
     required List<AttendanceRecord> attendance,
     List<Enrollment> enrollments = const [],
+    List<Justification> justifications = const [],
     this.isFromCache = false,
   }) : sessions = List.unmodifiable(sessions),
        attendance = List.unmodifiable(attendance),
@@ -104,6 +112,9 @@ class AcademicSnapshot {
        invitations = List.unmodifiable(_invitations(courses, enrollments)) {
     for (final r in attendance) {
       _recordBySession[r.sessionId] = r;
+    }
+    for (final j in justifications) {
+      _justificationBySession[j.sessionId] = j;
     }
     for (final e in enrollments) {
       _enrollmentByCourse[e.courseId] = e;
@@ -158,10 +169,24 @@ class AcademicSnapshot {
   final bool isFromCache;
 
   final Map<String, AttendanceRecord> _recordBySession = {};
+  final Map<String, Justification> _justificationBySession = {};
+
+  /// Revisión del docente de la inasistencia en [sessionId] (si la hay).
+  Justification? justificationFor(String sessionId) =>
+      _justificationBySession[sessionId];
+
+  /// El docente justificó la inasistencia en [sessionId].
+  bool isJustified(String sessionId) =>
+      _justificationBySession[sessionId]?.status == AbsenceStatus.justified;
   final Map<String, Enrollment> _enrollmentByCourse = {};
 
   /// Matrícula del estudiante en la asignatura (null si no se conoce).
   Enrollment? enrollmentFor(String courseId) => _enrollmentByCourse[courseId];
+
+  /// Si debía estar en [session] (cuenta como falta si no asistió). Es el
+  /// mismo criterio de las estadísticas y del detalle de la asignatura.
+  bool expectedAt(CourseSession session) =>
+      _enrollmentByCourse[session.courseId]?.expectedAt(session) ?? true;
 
   /// Matriculado ahora (puede registrar asistencia).
   bool isActiveIn(String courseId) =>
@@ -206,7 +231,7 @@ class AcademicSnapshot {
   ]..sort((a, b) => b.startsAt.compareTo(a.startsAt));
 
   CourseStats statsFor(Course course) {
-    var attended = 0, absences = 0;
+    var attended = 0, absences = 0, justified = 0;
     CourseSession? open;
     final enrollment = _enrollmentByCourse[course.id];
     final active = enrollment?.isActive ?? true;
@@ -215,9 +240,14 @@ class AcademicSnapshot {
       final record = _recordBySession[s.id];
       if (record != null) {
         attended++;
-      } else if (!s.isOpen && (enrollment?.expectedAt(s) ?? true)) {
-        // Solo cuentan las sesiones en las que estaba matriculado.
-        absences++;
+      } else if (!s.isOpen && expectedAt(s)) {
+        // Solo cuentan las sesiones en las que estaba matriculado; las
+        // justificadas por el docente no son falta.
+        if (isJustified(s.id)) {
+          justified++;
+        } else {
+          absences++;
+        }
       }
       if (active &&
           s.isOpen &&
@@ -228,6 +258,7 @@ class AcademicSnapshot {
     return CourseStats(
       attended: attended,
       absences: absences,
+      justified: justified,
       openSession: open,
       openSessionRecord: open == null ? null : _recordBySession[open.id],
     );

@@ -63,6 +63,8 @@ class FakeStudentBackend extends StudentBackend {
     status: status,
     teacherUid: 'demo-teacher',
     statusAt: DateTime(2000),
+    // Ya entró a la app (las invitaciones también le llegaron).
+    studentSeenAt: DateTime(2000),
   );
 
   /// Periodo "AAAA-1" (ene–jun) o "AAAA-2" (jul–dic) de una fecha.
@@ -278,6 +280,8 @@ class FakeStudentBackend extends StudentBackend {
       status: status,
       statusAt: DateTime.now(),
       teacherSeen: false,
+      // Igual que en Firebase: responder marca la invitación como recibida.
+      studentSeenAt: _enrollments[i].studentSeenAt ?? DateTime.now(),
     );
     _emit();
   }

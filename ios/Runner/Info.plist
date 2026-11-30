@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>BioAsistencia usa Bluetooth para emitir y detectar la señal de la clase al registrar la asistencia.</string>
+	<key>NSBluetoothPeripheralUsageDescription</key>
+	<string>BioAsistencia usa Bluetooth para emitir la señal de la clase durante la sesión de asistencia.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>

@@ -237,23 +237,20 @@ class TeacherProfileTab extends StatelessWidget {
                       children: [
                         Expanded(
                           child: Text(
-                            'Emisión desde el aula',
+                            'Señal de la clase',
                             style: TextStyle(fontWeight: FontWeight.w800),
                           ),
                         ),
-                        StatusChip(
-                          label: 'Próximamente',
-                          background: AppColors.grayChip,
-                          foreground: AppColors.hint,
-                        ),
+                        StatusChip(label: 'Activa'),
                       ],
                     ),
                     SizedBox(height: 4),
                     Text(
-                      'Aún no disponible: hoy la asistencia se valida con la '
-                      'sesión que inicias y su tiempo de registro. La '
-                      'calibración de la señal llegará con la verificación '
-                      'por proximidad.',
+                      'Al iniciar una sesión, tu celular emite por Bluetooth '
+                      'la señal de la clase y los estudiantes la necesitan '
+                      'para registrarse. Mantén abierta la pantalla de la '
+                      'sesión y el Bluetooth encendido. En iPhone, la app '
+                      'debe estar en primer plano.',
                       style: TextStyle(
                         fontSize: 12.5,
                         color: AppColors.textMuted,

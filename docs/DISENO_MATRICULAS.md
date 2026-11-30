@@ -54,7 +54,7 @@ teacherSeen: bool      // false cuando el estudiante rechaza o cancela; el docen
 | `invited` | El docente lo agregó a mano; falta que acepte | No | No | Solo la invitación |
 | `declined` | Rechazó la invitación | No | No | No |
 | `withdrawn` | El estudiante canceló | No | Solo hasta `statusAt` | Solo el historial |
-| `removed` | No venía en la última lista importada | No | Solo hasta `statusAt` | Solo el historial |
+| `removed` | No venía en la última lista importada, o el docente lo quitó | No | Solo hasta `statusAt` | No (cambio del 2026-11-29) |
 
 **Transiciones permitidas**
 
@@ -63,12 +63,12 @@ teacherSeen: bool      // false cuando el estudiante rechaza o cancela; el docen
 | Docente | (nuevo) → `active` | Importación |
 | Docente | (nuevo) → `invited` | Agregar a mano |
 | Docente | `invited`, `removed` → `active` | Vuelve a aparecer en una lista importada |
-| Docente | `declined`, `withdrawn`, `removed` → `invited` | Lo vuelve a invitar a mano |
+| Docente | `declined`, `removed` → `invited` | Lo vuelve a invitar a mano (desde el 2026-11-29, `withdrawn` ya no: quien cancela no vuelve) |
 | Docente | `active`, `invited` → `removed` | No viene en la lista importada, o lo quita a mano |
 | Estudiante | `invited` → `active` / `declined` | Acepta o rechaza |
 | Estudiante | `active` → `withdrawn` | Cancela la asignatura |
 
-`withdrawn` **nunca** vuelve a `active` por una importación (D4): solo con una nueva invitación que el estudiante acepte.
+`withdrawn` **nunca** vuelve a `active`: ni por una importación (D4) ni con una invitación (decisión del 2026-11-29, como en la vida real: quien cancela no puede volver a matricularse).
 
 ### `attendance/{sessionId}_{correo}`
 ```
@@ -120,7 +120,7 @@ message: string (≤ 500)                           createdAt: timestamp
 ## 5. Reglas (resumen)
 
 - `myEmail()` = el correo del token en minúsculas (`request.auth.token.email.lower()`). `enrollmentOf(c)` = `enrollments/{c}_{myEmail()}`.
-- **courses:** lectura para el docente dueño, o para un usuario verificado cuya matrícula esté en `active`, `invited`, `withdrawn` o `removed`. Escritura solo para el docente dueño.
+- **courses:** lectura para el docente dueño, o para un usuario verificado cuya matrícula esté en `active`, `invited` o `withdrawn` (`removed` ya no, desde el 2026-11-29). Escritura solo para el docente dueño.
 - **enrollments:**
   - Lectura: el docente dueño (`teacherUid`) o el propio estudiante verificado (`email == myEmail()`).
   - Creación: solo el docente dueño de la asignatura. El id debe ser `{courseId}_{email}`, el correo `@udla.edu.co`, el código de 5–15 dígitos, el estado `active` si `source == 'import'` o `invited` si es `manual`, y `createdAt` y `statusAt` iguales a la hora del servidor.

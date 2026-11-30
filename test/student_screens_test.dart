@@ -289,7 +289,7 @@ void main() {
         ),
       );
       await pumpFrames(tester);
-      expect(find.text('No encontramos la señal de la clase'), findsOneWidget);
+      expect(find.text('No hay una sesión abierta'), findsOneWidget);
       expect(find.byIcon(Icons.sensors_off), findsOneWidget);
       await tapText(tester, 'Intentar nuevamente', settle: false);
       await pumpFrames(tester);
@@ -392,7 +392,7 @@ void main() {
         findsNWidgets(3),
       ); // semestre, programa, sede
       expect(find.text('Facultad de Ingeniería'), findsOneWidget);
-      expect(find.text('Próximamente'), findsOneWidget);
+      expect(find.text('Obligatoria'), findsOneWidget);
       expect(find.text('Cerrar sesión'), findsOneWidget);
       expect(find.textContaining('80%'), findsNothing);
     });
@@ -450,6 +450,20 @@ void main() {
       uid: uid,
     ),
   );
+  for (final (name, failure) in [
+    ('sin señal de la clase', AttendanceFailure.noClassSignal),
+    ('Bluetooth apagado', AttendanceFailure.bluetoothOff),
+    ('sin permiso de Bluetooth', AttendanceFailure.bluetoothDenied),
+  ]) {
+    expectNoOverflow(
+      'Fallo: $name',
+      () => AttendanceFailedScreen(
+        course: programming,
+        failure: failure,
+        uid: uid,
+      ),
+    );
+  }
   expectNoOverflow(
     'Mis Clases',
     () => ClassesTab(

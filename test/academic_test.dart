@@ -1,7 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:proyecto_asistencia/models/academic_snapshot.dart';
 import 'package:proyecto_asistencia/models/course.dart';
+import 'package:proyecto_asistencia/models/course_session.dart';
 import 'package:proyecto_asistencia/models/enrollment.dart';
+import 'package:proyecto_asistencia/models/justification.dart';
 import 'package:proyecto_asistencia/services/report_service.dart';
 
 import 'fixtures.dart';
@@ -144,6 +146,7 @@ void main() {
       name: 'Ana',
       status: status,
       statusAt: statusAt ?? DateTime(2026, 1, 1),
+      studentSeenAt: DateTime(2000),
     );
 
     final a = course(id: 'a', name: 'A');
@@ -165,6 +168,81 @@ void main() {
         enroll(d, EnrollmentStatus.declined),
       ],
     );
+
+    test('faltas: estadísticas, resumen global y detalle coinciden', () {
+      final m = course(id: 'm', name: 'M', maxAbsences: 2);
+      final ss = [
+        for (var i = 0; i < 4; i++)
+          CourseSession(
+            id: 'm$i',
+            courseId: 'm',
+            isOpen: false,
+            startsAt: DateTime(2026, 10, 5 + i * 7, 18),
+            endsAt: DateTime(2026, 10, 5 + i * 7, 18, 15),
+          ),
+      ];
+      // Se inscribió después de la primera sesión.
+      final data = AcademicSnapshot(
+        courses: [m],
+        sessions: ss,
+        attendance: const [],
+        enrollments: [
+          enroll(m, EnrollmentStatus.active, statusAt: DateTime(2026, 10, 8)),
+        ],
+      );
+      expect(data.expectedAt(ss[0]), isFalse); // detalle: "No inscrito"
+      expect(data.expectedAt(ss[1]), isTrue); // detalle: "Ausente"
+      expect(data.statsFor(m).absences, 3);
+      expect(data.overall.absences, 3);
+      // 3 faltas de 2 permitidas: perdió por fallas.
+      expect(m.absenceLevel(3), AbsenceLevel.lost);
+      expect(m.absenceLevel(2), AbsenceLevel.warning); // sin faltas libres
+      expect(m.absenceLevel(1), AbsenceLevel.warning); // le queda 1
+      expect(m.absenceLevel(0), AbsenceLevel.ok);
+      expect(course(id: 'x', name: 'X').absenceLevel(9), AbsenceLevel.ok);
+    });
+
+    test('una falta justificada deja de contar y baja el nivel', () {
+      final m = course(id: 'm', name: 'M', maxAbsences: 2);
+      final ss = [
+        for (var i = 0; i < 3; i++)
+          CourseSession(
+            id: 'j$i',
+            courseId: 'm',
+            isOpen: false,
+            startsAt: DateTime(2026, 10, 5 + i * 7, 18),
+            endsAt: DateTime(2026, 10, 5 + i * 7, 18, 15),
+          ),
+      ];
+      AcademicSnapshot build(List<Justification> js) => AcademicSnapshot(
+        courses: [m],
+        sessions: ss,
+        attendance: const [],
+        enrollments: [enroll(m, EnrollmentStatus.active)],
+        justifications: js,
+      );
+      final before = build(const []);
+      expect(before.statsFor(m).absences, 3);
+      expect(m.absenceLevel(3), AbsenceLevel.lost);
+      final after = build([
+        Justification(
+          sessionId: 'j0',
+          courseId: 'm',
+          email: email,
+          status: AbsenceStatus.justified,
+        ),
+      ]);
+      expect(after.statsFor(m).absences, 2);
+      expect(after.statsFor(m).justified, 1);
+      expect(after.overall.absences, 2);
+      expect(m.absenceLevel(2), AbsenceLevel.warning); // ya no pierde
+      expect(after.isJustified('j0'), isTrue);
+    });
+
+    test('si el docente lo quita de la lista, no la ve', () {
+      expect(EnrollmentStatus.removed.studentCanSee, isFalse);
+      expect(EnrollmentStatus.withdrawn.studentCanSee, isTrue);
+    });
 
     test('invitaciones aparte; rechazadas ocultas', () {
       final data = snap();

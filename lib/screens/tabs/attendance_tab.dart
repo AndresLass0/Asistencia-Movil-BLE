@@ -16,7 +16,8 @@ import '../attendance/attendance_success_screen.dart';
 typedef RegisterAttendance = Future<AttendanceResult> Function(Course course);
 
 /// Pestaña "Asistencia": busca la sesión abierta de la asignatura en el
-/// servidor, registra la asistencia y abre la pantalla de resultado.
+/// servidor y la señal de la clase por Bluetooth, registra la asistencia y
+/// abre la pantalla de resultado.
 class AttendanceTab extends StatefulWidget {
   const AttendanceTab({
     super.key,
@@ -95,6 +96,8 @@ class _AttendanceTabState extends State<AttendanceTab> {
                 failure: result.failure!,
                 uid: widget.uid,
                 backend: widget.backend,
+                sessionId: result.session?.id,
+                detail: result.detail,
               ),
       ),
     );
@@ -150,8 +153,8 @@ class _AttendanceTabState extends State<AttendanceTab> {
           ),
           const SizedBox(height: 8),
           const Text(
-            'Validamos tu presencia con la sesión que abrió tu docente '
-            'para esta clase.',
+            'Validamos tu presencia con la señal Bluetooth que emite el '
+            'celular de tu docente durante la sesión.',
             style: TextStyle(fontSize: 15, color: AppColors.hint),
           ),
           const SizedBox(height: 18),
@@ -194,7 +197,7 @@ class _AttendanceTabState extends State<AttendanceTab> {
           const SizedBox(height: 4),
           const Center(
             child: Text(
-              'Verificando la sesión abierta por tu docente',
+              'Mantén el Bluetooth encendido y quédate cerca del docente',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 13, color: AppColors.textMuted),
             ),
@@ -318,7 +321,7 @@ class _TipCard extends StatelessWidget {
                 ),
                 SizedBox(height: 2),
                 Text(
-                  'Mantén la app abierta y con conexión a internet. Si el '
+                  'Mantén la app abierta, con Bluetooth e internet. Si el '
                   'docente aún no abre la sesión, espera su indicación e '
                   'inténtalo de nuevo.',
                   style: TextStyle(fontSize: 13, color: AppColors.hint),

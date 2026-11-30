@@ -57,9 +57,28 @@ abstract class TeacherBackend {
   /// El docente vio el aviso de rechazo o cancelación.
   Future<void> markAlertSeen(Enrollment enrollment);
 
+  /// El docente vio el mensaje (incidencia) de un estudiante.
+  Future<void> markIncidentSeen(Incident incident);
+
+  /// Correo de la cuenta que registró [code] en la app (`codes/{código}`),
+  /// o null si nadie lo ha registrado todavía.
+  Future<String?> emailForCode(String code);
+
+  /// Vuelve a enviar una invitación pendiente: la pone otra vez al frente de
+  /// los avisos del estudiante y borra la marca de "recibida".
+  Future<void> renewInvitation(Enrollment enrollment);
+
   /// Abre una sesión con una ventana de registro de [minutes] minutos.
   Future<CourseSession> startSession(Course course, int minutes);
   Future<void> closeSession(String sessionId);
+
+  /// Guarda el código vigente y el anterior de la señal de la clase
+  /// (`sessionBeacons/{sessionId}`). Lo llama el emisor cada 30 s.
+  Future<void> publishClassSignal(
+    String sessionId, {
+    required String current,
+    required String previous,
+  });
 
   /// Registra manualmente la asistencia de un estudiante (excepción).
   Future<void> markManualAttendance(CourseSession session, String email);
@@ -231,6 +250,11 @@ class FirebaseTeacherBackend extends TeacherBackend {
         'status': e.status.id,
         'statusAt': FieldValue.serverTimestamp(),
       },
+      // Al volver a invitar, la marca de "recibida" empieza de cero.
+      if (!change.isNew &&
+          change.statusChanged &&
+          e.status == EnrollmentStatus.invited)
+        'studentSeenAt': FieldValue.delete(),
     };
     if (change.isNew) {
       batch.set(ref, {
@@ -324,6 +348,30 @@ class FirebaseTeacherBackend extends TeacherBackend {
       .timeout(_timeout);
 
   @override
+  Future<void> markIncidentSeen(Incident incident) => _db
+      .collection('incidents')
+      .doc(incident.id)
+      .update({'teacherSeen': true})
+      .timeout(_timeout);
+
+  @override
+  Future<String?> emailForCode(String code) async {
+    final d = await _db.collection('codes').doc(code).get().timeout(_timeout);
+    final email = d.data()?['email'] as String?;
+    return email?.trim().toLowerCase();
+  }
+
+  @override
+  Future<void> renewInvitation(Enrollment enrollment) => _db
+      .collection('enrollments')
+      .doc(enrollment.id)
+      .update({
+        'statusAt': FieldValue.serverTimestamp(),
+        'studentSeenAt': FieldValue.delete(),
+      })
+      .timeout(_timeout);
+
+  @override
   Future<CourseSession> startSession(Course course, int minutes) async {
     final ref = _db.collection('sessions').doc();
     final endsAt = DateTime.now().add(Duration(minutes: minutes));
@@ -347,6 +395,22 @@ class FirebaseTeacherBackend extends TeacherBackend {
       .collection('sessions')
       .doc(sessionId)
       .update({'status': 'closed', 'closedAt': FieldValue.serverTimestamp()})
+      .timeout(_timeout);
+
+  @override
+  Future<void> publishClassSignal(
+    String sessionId, {
+    required String current,
+    required String previous,
+  }) => _db
+      .collection('sessionBeacons')
+      .doc(sessionId)
+      .set({
+        'teacherUid': _uid,
+        'current': current,
+        'previous': previous,
+        'rotatedAt': FieldValue.serverTimestamp(),
+      })
       .timeout(_timeout);
 
   @override

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
+import '../../models/class_signal_code.dart';
 import '../../models/course.dart';
 import '../../services/attendance_service.dart';
 import '../../services/student_backend.dart';
@@ -9,6 +10,7 @@ import '../../widgets/app_top_bar.dart';
 import '../../widgets/incident_dialog.dart';
 import '../../widgets/primary_button.dart';
 import '../../widgets/secondary_button.dart';
+import '../../widgets/signal_diagnostic_dialog.dart';
 import '../../widgets/status_chip.dart';
 import '../../widgets/status_orb.dart';
 
@@ -21,7 +23,19 @@ class AttendanceFailedScreen extends StatelessWidget {
     required this.failure,
     required this.uid,
     this.backend = const FirebaseStudentBackend(),
+    this.sessionId,
+    this.detail,
   });
+
+  /// Detalle técnico del fallo (paso y causa).
+  final String? detail;
+
+  /// Sesión abierta en la que se intentó registrar (para el diagnóstico).
+  final String? sessionId;
+
+  /// "Probar la señal" sirve en cualquier fallo, salvo si el dispositivo
+  /// no tiene Bluetooth (web o escritorio).
+  bool get _signalProblem => failure != AttendanceFailure.unsupportedDevice;
 
   final Course course;
   final AttendanceFailure failure;
@@ -29,11 +43,16 @@ class AttendanceFailedScreen extends StatelessWidget {
   final StudentBackend backend;
 
   String get _title => switch (failure) {
-    AttendanceFailure.noOpenSession => 'No encontramos la señal de la clase',
+    AttendanceFailure.noOpenSession => 'No hay una sesión abierta',
     AttendanceFailure.offline => 'Sin conexión con el servidor',
     AttendanceFailure.denied => 'No pudimos registrar tu asistencia',
     AttendanceFailure.deviceInUse => 'Este celular ya registró a otra persona',
     AttendanceFailure.unsupportedDevice => 'Registra desde tu celular',
+    AttendanceFailure.noClassSignal => 'No captamos la señal de la clase',
+    AttendanceFailure.signalError => 'El Bluetooth dio un error',
+    AttendanceFailure.scanBlocked => 'Tu celular no está buscando señales',
+    AttendanceFailure.bluetoothOff => 'Activa el Bluetooth',
+    AttendanceFailure.bluetoothDenied => 'Permite el uso de Bluetooth',
     AttendanceFailure.unknown => 'Ocurrió un problema',
   };
 
@@ -43,8 +62,10 @@ class AttendanceFailedScreen extends StatelessWidget {
         : ' en el ${course.room.toLowerCase()}';
     return switch (failure) {
       AttendanceFailure.noOpenSession =>
-        'No hay una sesión abierta para ${course.name}$where. Asegúrate de '
-            'que el docente ya haya iniciado la sesión.',
+        'El servidor no tiene una sesión abierta para ${course.name}$where '
+            '(o ya se cerró el tiempo de registro). Asegúrate de que el '
+            'docente haya iniciado la sesión de esta asignatura y de que la '
+            'fecha y hora de tu celular sean automáticas.',
       AttendanceFailure.offline =>
         'Revisa tu conexión a internet e inténtalo de nuevo. Tu asistencia '
             'solo se registra cuando el servidor la confirma.',
@@ -56,8 +77,31 @@ class AttendanceFailedScreen extends StatelessWidget {
             'sesión. Cada estudiante debe registrar su asistencia desde su '
             'propio celular.',
       AttendanceFailure.unsupportedDevice =>
-        'La asistencia solo se puede registrar desde la app instalada en tu '
-            'celular (Android o iOS).',
+        'La asistencia solo se puede registrar desde la app instalada en un '
+            'celular con Bluetooth (Android o iOS).',
+      AttendanceFailure.noClassSignal =>
+        'La sesión de ${course.name} está abierta, pero tu celular no detectó '
+            'la señal que emite el celular del docente. Acércate al docente, '
+            'verifica que tenga abierta la pantalla de la sesión e inténtalo '
+            'de nuevo. Si no lo logras, pídele que te registre como '
+            'excepción.',
+      AttendanceFailure.signalError =>
+        'El Bluetooth de tu celular dio un error al buscar la señal de la '
+            'clase. Apaga y enciende el Bluetooth e inténtalo de nuevo. Toca '
+            '"Probar la señal" para ver qué está pasando.',
+      AttendanceFailure.scanBlocked =>
+        'El Bluetooth está encendido, pero tu celular no detectó ningún '
+            'dispositivo cercano: el sistema está bloqueando la búsqueda. En '
+            'muchos celulares Android hay que activar también la Ubicación '
+            '(GPS) y permitir "Dispositivos cercanos" para BioAsistencia. '
+            'Actívalos e inténtalo de nuevo.',
+      AttendanceFailure.bluetoothOff =>
+        'Tu asistencia se valida con la señal Bluetooth de la clase. '
+            'Enciende el Bluetooth de tu celular e inténtalo de nuevo.',
+      AttendanceFailure.bluetoothDenied =>
+        'BioAsistencia necesita el permiso de Bluetooth (dispositivos '
+            'cercanos) para detectar la señal de la clase. Concédelo en los '
+            'ajustes del celular e inténtalo de nuevo.',
       AttendanceFailure.unknown =>
         'No se pudo completar el registro. Inténtalo de nuevo en unos '
             'segundos.',
@@ -77,9 +121,13 @@ class AttendanceFailedScreen extends StatelessWidget {
               centerColor: Colors.white,
               size: 230,
               center: Icon(
-                failure == AttendanceFailure.offline
-                    ? Icons.wifi_off
-                    : Icons.sensors_off,
+                switch (failure) {
+                  AttendanceFailure.offline => Icons.wifi_off,
+                  AttendanceFailure.bluetoothOff ||
+                  AttendanceFailure.scanBlocked ||
+                  AttendanceFailure.bluetoothDenied => Icons.bluetooth_disabled,
+                  _ => Icons.sensors_off,
+                },
                 color: AppColors.danger,
                 size: 40,
               ),
@@ -120,6 +168,30 @@ class AttendanceFailedScreen extends StatelessWidget {
               textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 15, color: AppColors.hint),
             ),
+            if (detail != null) ...[
+              const SizedBox(height: 10),
+              SelectableText(
+                'Detalle técnico: $detail',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.textMuted,
+                ),
+              ),
+            ],
+            if (_signalProblem) ...[
+              const SizedBox(height: 14),
+              OutlinedButton.icon(
+                onPressed: () => showSignalDiagnostic(
+                  context,
+                  expectedTag: sessionId == null
+                      ? null
+                      : ClassSignalCode.tagFor(sessionId!),
+                ),
+                icon: const Icon(Icons.bluetooth_searching),
+                label: const Text('Probar la señal'),
+              ),
+            ],
             const SizedBox(height: 22),
             const _TipsCard(),
             const SizedBox(height: 22),

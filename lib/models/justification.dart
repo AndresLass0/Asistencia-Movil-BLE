@@ -22,9 +22,10 @@ enum AbsenceStatus {
 
 /// Revisión de una inasistencia (`justifications/{sessionId}_{correo}`).
 ///
-/// Es una anotación del docente: la inasistencia sigue contando como falta
-/// en los porcentajes (no hay una regla institucional confirmada sobre las
-/// faltas justificadas).
+/// Una inasistencia **justificada** no cuenta como falta ni en el porcentaje
+/// (decisión del usuario, 2026-11-29): el estudiante la ve bajar en tiempo
+/// real y el margen de faltas permitidas se recalcula. "Falta confirmada"
+/// sigue contando como falta.
 class Justification {
   const Justification({
     required this.sessionId,
