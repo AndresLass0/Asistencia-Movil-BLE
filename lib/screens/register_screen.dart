@@ -31,7 +31,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
   ];
 
   UserRole _role = UserRole.student;
-  bool _bleEnabled = true;
+  // La señal Bluetooth es obligatoria para registrar asistencia; el campo
+  // se sigue guardando en el perfil por compatibilidad.
+  static const _bleEnabled = true;
   bool _acceptedData = false;
   String? _dependencia;
   int _strength = 0; // 0 a 3
@@ -314,9 +316,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
             ),
             const SizedBox(height: 24),
             _PermissionsCard(
-              bleEnabled: _bleEnabled,
               acceptedData: _acceptedData,
-              onBleChanged: (v) => setState(() => _bleEnabled = v),
               onAcceptedChanged: (v) =>
                   setState(() => _acceptedData = v ?? false),
             ),
@@ -603,15 +603,11 @@ class _StrengthBar extends StatelessWidget {
 
 class _PermissionsCard extends StatelessWidget {
   const _PermissionsCard({
-    required this.bleEnabled,
     required this.acceptedData,
-    required this.onBleChanged,
     required this.onAcceptedChanged,
   });
 
-  final bool bleEnabled;
   final bool acceptedData;
-  final ValueChanged<bool> onBleChanged;
   final ValueChanged<bool?> onAcceptedChanged;
 
   @override
@@ -637,48 +633,11 @@ class _PermissionsCard extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           const Text(
-            'Por ahora tu asistencia se valida con la sesión que abre tu '
-            'docente. La detección por proximidad (BLE) llegará en una '
-            'próxima versión.',
+            'Tu asistencia se valida con la señal Bluetooth que emite el '
+            'celular de tu docente durante la sesión. Cuando registres tu '
+            'asistencia, la app te pedirá permiso para usar Bluetooth '
+            '(dispositivos cercanos).',
             style: TextStyle(fontSize: 12.5, color: AppColors.hint),
-          ),
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: AppColors.chip.withValues(alpha: 0.7),
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Row(
-              children: [
-                Switch(
-                  value: bleEnabled,
-                  onChanged: onBleChanged,
-                  activeThumbColor: Colors.white,
-                  activeTrackColor: AppColors.primary,
-                ),
-                const SizedBox(width: 8),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Sensor BLE y presencia en aula',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      Text(
-                        'Guarda tu preferencia para cuando la detección '
-                        'por proximidad esté disponible.',
-                        style: TextStyle(fontSize: 12.5, color: AppColors.hint),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
           ),
           const SizedBox(height: 14),
           Row(

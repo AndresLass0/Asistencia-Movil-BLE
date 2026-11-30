@@ -124,8 +124,8 @@ class _Body extends StatelessWidget {
                   child: Text(
                     status == EnrollmentStatus.withdrawn
                         ? 'Cancelaste esta asignatura. Tu historial se '
-                              'conserva; para volver, el docente debe '
-                              'invitarte de nuevo.'
+                              'conserva, pero no puedes volver a '
+                              'matricularte en ella.'
                         : 'Ya no estás en la lista de esta asignatura. Tu '
                               'historial se conserva.',
                     style: const TextStyle(color: AppColors.hint),
@@ -285,6 +285,21 @@ class _SessionTile extends StatelessWidget {
         label: 'Abierta',
         showDot: true,
         background: AppColors.chip,
+      );
+    } else if (!data.expectedAt(session)) {
+      // Fue antes de inscribirse (o después de cancelar): no es falta.
+      chip = const StatusChip(
+        label: 'No inscrito',
+        icon: Icons.remove_circle_outline,
+        background: AppColors.grayChip,
+        foreground: AppColors.hint,
+      );
+    } else if (data.isJustified(session.id)) {
+      chip = const StatusChip(
+        label: 'Justificada',
+        icon: Icons.verified_outlined,
+        background: AppColors.warningSoft,
+        foreground: AppColors.warning,
       );
     } else {
       chip = const StatusChip(

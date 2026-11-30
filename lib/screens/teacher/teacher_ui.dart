@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../core/app_colors.dart';
 import '../../core/auth_messages.dart';
 import '../../core/ui_messages.dart';
+import '../../models/course.dart';
 
 /// Ejecuta una operación del docente y muestra el resultado o el error.
 /// Devuelve true si terminó bien.
@@ -138,6 +139,19 @@ class StatRow extends StatelessWidget {
 }
 
 /// Círculo con las iniciales del estudiante.
+/// Color de las faltas: rojo si perdió, amarillo si le queda 1 o ninguna.
+Color absenceColor(AbsenceLevel level) => switch (level) {
+  AbsenceLevel.lost => AppColors.danger,
+  AbsenceLevel.warning => AppColors.warning,
+  AbsenceLevel.ok => AppColors.primary,
+};
+
+Color absenceSoftColor(AbsenceLevel level) => switch (level) {
+  AbsenceLevel.lost => AppColors.dangerSoft,
+  AbsenceLevel.warning => AppColors.warningSoft,
+  AbsenceLevel.ok => AppColors.chip,
+};
+
 class InitialsAvatar extends StatelessWidget {
   const InitialsAvatar({
     super.key,

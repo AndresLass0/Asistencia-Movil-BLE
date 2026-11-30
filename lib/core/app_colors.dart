@@ -16,5 +16,7 @@ class AppColors {
   static const danger = Color(0xFFE5142B);
   static const barEmpty = Color(0xFFD5DDD7);
   static const dangerSoft = Color(0xFFFCE3E5);
+  static const warning = Color(0xFF8A5A00); // ámbar oscuro (texto legible)
+  static const warningSoft = Color(0xFFFFF1C2);
   static const grayChip = Color(0xFFE4E9E5);
 }

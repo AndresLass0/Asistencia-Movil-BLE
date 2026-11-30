@@ -135,7 +135,8 @@ class RosterPlan {
   }
 
   /// Invitar a mano a un estudiante. Devuelve null y un motivo en [error]
-  /// si ya está matriculado o invitado.
+  /// si ya está matriculado o invitado, o si canceló la asignatura (quien
+  /// cancela no puede volver a matricularse; decisión del 2026-11-29).
   static EnrollmentChange? invite({
     required String courseId,
     required List<Enrollment> current,
@@ -152,6 +153,12 @@ class RosterPlan {
         old.isActive
             ? 'Ese estudiante ya está matriculado.'
             : 'Ese estudiante ya tiene una invitación pendiente.',
+      );
+      return null;
+    }
+    if (old?.status == EnrollmentStatus.withdrawn) {
+      error?.call(
+        'Ese estudiante canceló la asignatura: no se puede volver a invitar.',
       );
       return null;
     }
@@ -177,6 +184,8 @@ class RosterPlan {
                 program: entry.program,
                 status: EnrollmentStatus.invited,
                 source: EnrollmentSource.manual,
+                // Invitación nueva: hay que volver a ver si le llega.
+                clearStudentSeen: true,
               ),
       isNew: old == null,
       statusChanged: true,

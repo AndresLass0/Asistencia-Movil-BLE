@@ -7,7 +7,7 @@
 App Flutter de registro de asistencia a clase de la Universidad de la Amazonia (UDLA), con vista de **estudiante** y de **docente**.
 
 - **Real:** Firebase Auth (correo `@udla.edu.co` o código) y Cloud Firestore (perfiles, asignaturas, sesiones, asistencias e incidencias).
-- **Validación de la asistencia:** sesión abierta por el docente (servidor + reglas). **La proximidad BLE no está implementada.**
+- **Validación de la asistencia:** sesión abierta por el docente + **señal de la clase por Bluetooth (BLE)** que emite su celular, con un código que cambia cada 30 s (servidor + reglas). Ver §5c.
 - **Docente:** crea asignaturas, carga la lista de estudiantes, abre sesiones con ventana de registro, ve presentes en vivo, finaliza, revisa inasistencias y exporta (PDF y Excel).
 - **Fuera de la app:** autorizar docentes (`teachers/{correo}`, consola de Firebase).
 
@@ -32,7 +32,8 @@ lib/
 ├── services/
 │   ├── user_profile_service.dart # users / codes / teachers (autorización)
 │   ├── academic_service.dart     # flujo del estudiante (enrollments → courses + sessions + attendance)
-│   ├── attendance_service.dart   # registro del estudiante (con sessionDevices) e incidencias
+│   ├── attendance_service.dart   # registro del estudiante (señal BLE + sessionDevices) e incidencias
+│   ├── class_signal.dart         # señal de la clase: radio BLE (universal_ble), búsqueda y emisor
 │   ├── device_key.dart           # huella del celular (canal nativo bioasistencia/device)
 │   ├── student_backend.dart      # StudentBackend + FirebaseStudentBackend
 │   ├── teacher_backend.dart      # TeacherBackend + FirebaseTeacherBackend
@@ -87,11 +88,27 @@ Firestore ──AcademicService.watch(uid)──▶ AcademicSnapshot ──▶ H
 `AttendanceService.registerForCourse`:
 1. consulta en el **servidor** (no en caché) la sesión `open` más reciente de la asignatura;
 2. si ya existe `attendance/{sessionId}_{correo}`, la devuelve marcada como `alreadyRegistered`;
-3. si `sessionDevices/{sessionId}_{huella}` ya existe con otro correo → `deviceInUse` (un celular, un estudiante por sesión);
-4. si no, crea en **un solo lote** la asistencia (`registeredAt` del servidor) y `sessionDevices`, y la vuelve a leer;
-5. tiempo máximo de 15 s. Los errores se traducen a `AttendanceFailure`: `noOpenSession`, `offline`, `denied`, `deviceInUse`, `unsupportedDevice` (web/escritorio: no hay huella) o `unknown`.
+3. busca por Bluetooth la **señal de la clase** de esa sesión (`findClassSignal`, hasta 20 s) y toma su código;
+4. si `sessionDevices/{sessionId}_{huella}` ya existe con otro correo → `deviceInUse` (un celular, un estudiante por sesión);
+5. si no, crea en **un solo lote** la asistencia (con `beaconToken` y `registeredAt` del servidor) y `sessionDevices`, y la vuelve a leer;
+6. tiempo máximo de 15 s por consulta. Los errores se traducen a `AttendanceFailure`: `noOpenSession`, `offline`, `denied`, `deviceInUse`, `noClassSignal`, `bluetoothOff`, `bluetoothDenied`, `unsupportedDevice` (web/escritorio o sin Bluetooth) o `unknown`.
 
 `AttendanceTab` muestra la animación de búsqueda al menos 1,5 s (solo por experiencia de uso; no altera el resultado). Luego abre el comprobante o la pantalla de fallo.
+
+## 5c. Señal de la clase (BLE)
+
+Decisiones (2026-11-28): emite el **celular del docente** (sin balizas), sin umbral de intensidad (RSSI), y la señal es **obligatoria** para que el estudiante se registre solo; si no la capta, el docente lo registra como excepción manual. La calibración del diseño queda para después.
+
+- **Formato** (`models/class_signal_code.dart`): un UUID de servicio de 128 bits `b1a5a515-7e00-TTTT-KKKK-KKKKKKKKKKKK`: prefijo fijo, etiqueta de 4 hex derivada del id de la sesión (para ignorar otras clases cercanas; no es secreta) y código aleatorio de 64 bits. Cabe en un solo anuncio (31 bytes) y funciona en Android e iOS (iOS solo anuncia UUID de servicio).
+- **Emisor** (`ClassSignalEmitter`, en `ActiveSessionScreen`): mientras el registro está abierto, cada 30 s genera un código, **primero** lo guarda en `sessionBeacons/{sessionId}` (`current`, `previous`, `rotatedAt`) y **después** lo anuncia. Se detiene al cerrarse el registro, al finalizar o al salir de la pantalla. Estados: iniciando, emitiendo, sin conexión (error de red o tiempo agotado: reintenta en la siguiente rotación), rechazado por el servidor (`permission-denied`: reglas sin publicar o sesión no abierta; se detiene hasta "Reintentar"), Bluetooth apagado, sin permiso, no compatible y error (con "Reintentar").
+- **Receptor** (`findClassSignal`): pide permisos, escanea sin filtro (el UUID cambia) y toma el primer anuncio con el prefijo y la etiqueta de la sesión.
+- **Reglas:** solo el docente lee `sessionBeacons`; la asistencia `session` exige `beaconToken` igual a `current` o `previous`, renovado hace menos de 90 s (si el celular del docente deja de emitir, nadie se registra).
+- **Radio inyectable** (`ClassSignalRadio`): `BleClassSignalRadio` usa `universal_ble`; las pruebas usan `test/fakes/fake_class_signal_radio.dart`.
+- **Diagnóstico (2026-11-29):** el emisor espera la confirmación del Bluetooth (`advertisingStateStream`; en Android los fallos llegan después, no como excepción) y comprueba que el celular admita emitir (`UniversalBlePeripheral.getAvailabilityState`); si falla, la pantalla de la sesión muestra el detalle técnico. El receptor distingue "no se vio la señal de la clase" (`notFound`: había otros dispositivos) de "no se vio ningún dispositivo" (`scanBlocked`: el sistema bloquea la búsqueda, p. ej. Ubicación apagada en Android).
+- **Escaneo en Android:** solo anuncios heredados (`AndroidOptions(legacy: true)`) y baja latencia. Por defecto `universal_ble` usa `setLegacy(false)` y, en celulares sin anuncios extendidos, la búsqueda puede fallar sin avisar (el paquete solo lo registra en el log).
+- **"Probar la señal"** (`widgets/signal_diagnostic_dialog.dart`): desde la pantalla de fallo del estudiante, busca 15 s y muestra los anuncios recibidos, las señales de BioAsistencia con su etiqueta y la etiqueta esperada; el docente ve la etiqueta de su sesión en el panel de la señal. Distingue escaneo bloqueado, error, señal ausente y señal de otra sesión.
+- **"¿Ya estaba registrado?"** se comprueba con una consulta `attendance where email == yo and sessionId == X`, no con `get` del documento: si el documento no existe, la regla de lectura no puede comprobar `resource.data.email` y Firestore niega el `get` (`permission-denied`). Este fallo impedía todos los registros (encontrado en dispositivo el 2026-11-29).
+- **Límites:** un estudiante en el aula podría reenviar el código a alguien fuera en menos de 30–60 s; sin RSSI, alguien en el pasillo (10–30 m) puede captarla; en iPhone el docente debe tener la app en primer plano.
 
 ## 5b. Vista del docente
 
@@ -141,6 +158,7 @@ Lista de la asignatura: `CourseFormScreen` recibe las matrículas actuales; impo
 | `printing` | 5.15.1 | Diálogo del sistema para guardar o compartir el PDF |
 | `file_picker` | 13.3.1 | **Nuevo (docente):** abrir la lista de estudiantes (.xlsx/.csv) y guardar planillas Excel |
 | `archive` / `xml` | 4.6.0 / 7.0.1 | Ya eran dependencias de `pdf`; ahora se declaran directas para leer y escribir .xlsx (el paquete `excel` es incompatible con `pdf`) |
+| `universal_ble` | 2.3.0 | **Nuevo (2026-11-28):** emitir (docente) y detectar (estudiante) la señal de la clase. Es el mismo de la prueba de concepto `ble_test`. Al añadirlo bajaron `dbus` (0.8.0 → 0.7.15) y `file_picker_linux` (2.0.2 → 2.0.5), que solo se usan en Linux |
 | `cupertino_icons`, `flutter_lints` | — | Plantilla y análisis |
 
 ## 9. Identificadores

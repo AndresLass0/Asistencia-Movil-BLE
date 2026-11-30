@@ -7,13 +7,15 @@ import '../../core/app_colors.dart';
 import '../../core/auth_messages.dart';
 import '../../core/ui_messages.dart';
 import '../../models/academic_snapshot.dart';
+import '../../models/class_signal_code.dart';
 import '../../models/user_profile.dart';
 import '../../services/student_backend.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/editable_avatar.dart';
 import '../../widgets/primary_button.dart';
 import '../../widgets/section_header.dart';
+import '../../widgets/signal_diagnostic_dialog.dart';
 import '../../widgets/status_chip.dart';
-import '../../widgets/user_avatar.dart';
 
 /// Pestaña "Perfil": identidad, información académica, proximidad,
 /// alertas y cierre de sesión.
@@ -36,6 +38,15 @@ class ProfileTab extends StatelessWidget {
   /// Perfil de Firestore; null si aún no carga o la cuenta no lo tiene.
   final UserProfile? profile;
   final AcademicState state;
+
+  /// Etiqueta de la señal de la sesión abierta pendiente (si hay), para
+  /// compararla en "Probar la señal".
+  String? _openSessionTag() {
+    final data = state.data;
+    if (data == null || data.pendingOpenCourses.isEmpty) return null;
+    final open = data.statsFor(data.pendingOpenCourses.first).openSession;
+    return open == null ? null : ClassSignalCode.tagFor(open.id);
+  }
 
   Future<void> _save(
     BuildContext context,
@@ -123,14 +134,8 @@ class ProfileTab extends StatelessWidget {
             padding: const EdgeInsets.all(22),
             child: Column(
               children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: AppColors.chip,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white, width: 4),
-                  ),
-                  child: const UserAvatar(size: 96),
+                EditableAvatar(
+                  onSave: (photo) => backend.updatePhoto(uid, photo),
                 ),
                 const SizedBox(height: 12),
                 Text(
@@ -283,9 +288,9 @@ class ProfileTab extends StatelessWidget {
                             ),
                             SizedBox(height: 4),
                             StatusChip(
-                              label: 'Próximamente',
-                              background: AppColors.grayChip,
-                              foreground: AppColors.hint,
+                              label: 'Obligatoria',
+                              background: AppColors.chip,
+                              foreground: AppColors.primary,
                             ),
                           ],
                         ),
@@ -294,24 +299,20 @@ class ProfileTab extends StatelessWidget {
                   ),
                   const SizedBox(height: 10),
                   const Text(
-                    'Aún no disponible: tu asistencia se valida con la sesión '
-                    'abierta por el docente.',
+                    'Tu asistencia se valida con la señal Bluetooth que emite '
+                    'el celular de tu docente durante la sesión. Al '
+                    'registrarte, enciende el Bluetooth, permite el acceso a '
+                    'dispositivos cercanos y quédate cerca del docente.',
                     style: TextStyle(fontSize: 12.5, color: AppColors.hint),
                   ),
                   const SizedBox(height: 8),
-                  _SwitchRow(
-                    title: 'Permitir detección por proximidad',
-                    subtitle:
-                        'Se usará cuando la verificación Bluetooth esté '
-                        'disponible.',
-                    value: p.bleEnabled,
-                    onChanged: (v) => _save(
+                  OutlinedButton.icon(
+                    onPressed: () => showSignalDiagnostic(
                       context,
-                      () => backend.updateBleEnabled(uid, v),
-                      v
-                          ? 'Detección por proximidad permitida.'
-                          : 'Detección por proximidad desactivada.',
+                      expectedTag: _openSessionTag(),
                     ),
+                    icon: const Icon(Icons.bluetooth_searching),
+                    label: const Text('Probar la señal'),
                   ),
                 ],
               ),

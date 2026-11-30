@@ -21,6 +21,7 @@ Enrollment student(
   DateTime? statusAt,
   EnrollmentSource source = EnrollmentSource.import,
   bool teacherSeen = true,
+  DateTime? seenAt,
 }) => Enrollment(
   courseId: 'c1',
   email: mail(i),
@@ -31,6 +32,8 @@ Enrollment student(
   teacherUid: 't1',
   statusAt: statusAt ?? DateTime(2026, 1, 1),
   teacherSeen: teacherSeen,
+  // Ya entró a la app (inscrito de verdad) salvo que la prueba diga otra cosa.
+  studentSeenAt: seenAt ?? DateTime(2000),
 );
 
 AttendanceRecord rec(String session, int i, {int minute = 2}) =>
@@ -191,11 +194,104 @@ void main() {
       expect(e.status, EnrollmentStatus.invited);
       expect(e.source, EnrollmentSource.manual);
       expect(e.teacherSeen, isFalse);
+      expect(e.delivered, isFalse);
       expect(Enrollment.tryParse({'courseId': 'c1', 'status': 'x'}), isNull);
+    });
+
+    test('inscrito solo si ya entró a la app; si no, por confirmar', () {
+      final seen = DateTime(2026, 10, 1);
+      final joined = student(1).copyWith(studentSeenAt: seen);
+      expect(joined.isJoined, isTrue);
+      expect(joined.awaitingStudent, isFalse);
+      // Del Excel, sin entrar a la app: no cuenta como inscrito.
+      final notYet = student(2).copyWith(clearStudentSeen: true);
+      expect(notYet.isJoined, isFalse);
+      expect(notYet.awaitingStudent, isTrue);
+      // Sin entrar a la app no debía estar en ninguna sesión (ni planilla
+      // ni faltas).
+      expect(notYet.expectedAt(sessions[0]), isFalse);
+      expect(notYet.expectedAt(sessions[1]), isFalse);
+      final invited = student(
+        3,
+        status: EnrollmentStatus.invited,
+      ).copyWith(studentSeenAt: seen);
+      expect(invited.delivered, isTrue);
+      expect(invited.awaitingStudent, isTrue);
+      expect(invited.copyWith(clearStudentSeen: true).delivered, isFalse);
+      final declined = student(4, status: EnrollmentStatus.declined);
+      expect(declined.awaitingStudent, isFalse);
+    });
+
+    test('quien canceló no se puede volver a invitar', () {
+      final old = student(1, status: EnrollmentStatus.withdrawn);
+      String? why;
+      final change = RosterPlan.invite(
+        courseId: old.courseId,
+        current: [old],
+        entry: RosterEntry(code: old.code, name: old.name, email: old.email),
+        error: (m) => why = m,
+      );
+      expect(change, isNull);
+      expect(why, contains('canceló'));
+    });
+
+    test('volver a invitar borra la marca de recibida', () {
+      final old = student(
+        1,
+        status: EnrollmentStatus.declined,
+      ).copyWith(studentSeenAt: DateTime(2026, 10, 1));
+      final change = RosterPlan.invite(
+        courseId: old.courseId,
+        current: [old],
+        entry: RosterEntry(code: old.code, name: old.name, email: old.email),
+      )!;
+      expect(change.target.status, EnrollmentStatus.invited);
+      expect(change.target.delivered, isFalse);
     });
   });
 
   group('TeacherSnapshot', () {
+    test('resumen del periodo: solo cuentan los inscritos', () {
+      final data = snapshot(
+        enrollments: [
+          student(1),
+          student(2),
+          student(5).copyWith(clearStudentSeen: true), // del Excel, sin app
+          student(
+            4,
+            status: EnrollmentStatus.invited,
+            source: EnrollmentSource.manual,
+          ),
+        ],
+      );
+      expect(data.summary(null).students, 2);
+      expect(data.enrolledCount(course.id), 2);
+      final emails = data
+          .reportForCourse(course)
+          .standings
+          .map((s) => s.student.email);
+      expect(emails, unorderedEquals([mail(1), mail(2)]));
+    });
+
+    test('sesión abierta: solo los inscritos (no los por confirmar)', () {
+      final data = snapshot(
+        enrollments: [
+          student(1),
+          // Del Excel, aún no entra a la app.
+          student(5).copyWith(clearStudentSeen: true),
+          student(
+            4,
+            status: EnrollmentStatus.invited,
+            source: EnrollmentSource.manual,
+          ),
+        ],
+      );
+      // Pendientes de responder: solo el inscrito (e2 sale como presente
+      // porque tiene asistencia registrada).
+      final absent = data.reportFor(sessions[2]).absentRows;
+      expect(absent.map((r) => r.student.email), [mail(1)]);
+    });
+
     test('planilla de sesión: matriculados, sin invitaciones', () {
       final data = snapshot();
       final r = data.reportFor(data.sessionById('s2')!);
@@ -222,9 +318,10 @@ void main() {
       final report = snapshot().reportForCourse(course);
       final byEmail = {for (final s in report.standings) s.student.email: s};
       expect(byEmail[mail(1)]!.absences, 0);
-      expect(byEmail[mail(2)]!.absences, 1); // remaining 1 => riesgo
+      // Su falta de s2 está justificada: no cuenta.
+      expect(byEmail[mail(2)]!.absences, 0);
       expect(byEmail[mail(3)]!.absences, 2); // remaining 0 => riesgo
-      expect(report.atRisk.map((s) => s.student.email), [mail(3), mail(2)]);
+      expect(report.atRisk.map((s) => s.student.email), [mail(3)]);
     });
 
     test('matriculado tarde y cancelación: solo cuentan sus sesiones', () {

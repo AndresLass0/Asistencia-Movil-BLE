@@ -4,12 +4,16 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
+import '../../core/date_format.dart';
 import '../../core/ui_messages.dart';
 import '../../models/course.dart';
 import '../../models/course_session.dart';
 import '../../models/enrollment.dart';
+import '../../models/incident.dart';
 import '../../models/teacher_snapshot.dart';
 import '../../models/user_profile.dart';
+import '../../services/class_signal.dart';
+import '../../services/profile_photo.dart';
 import '../../services/report_service.dart';
 import '../../services/teacher_backend.dart';
 import '../../widgets/home_header.dart';
@@ -36,7 +40,11 @@ class TeacherHomeScreen extends StatefulWidget {
     required this.email,
     required this.backend,
     this.authDisplayName = '',
+    this.signalRadio = const BleClassSignalRadio(),
   });
+
+  /// Bluetooth para la señal de la clase (falso en pruebas).
+  final ClassSignalRadio signalRadio;
 
   final String uid;
   final String email;
@@ -61,6 +69,10 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
   StreamSubscription<TeacherSnapshot>? _dataSub;
   StreamSubscription<UserProfile?>? _profileSub;
 
+  /// Avisos de estudiantes ya conocidos (null = aún no llegan los primeros
+  /// datos: los avisos que ya existían no se anuncian).
+  Set<String>? _knownAlerts;
+
   @override
   void initState() {
     super.initState();
@@ -74,30 +86,84 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
       _unsubscribe();
       _state.value = const TeacherState.loading();
       _profile = null;
+      _knownAlerts = null;
       _subscribe();
     }
   }
 
   @override
   void dispose() {
+    ProfilePhoto.clear(); // al cerrar sesión no queda la foto de otro
     _unsubscribe();
     _state.dispose();
     super.dispose();
   }
 
   void _subscribe() {
-    _profileSub = widget.backend
-        .watchProfile(widget.uid)
-        .listen(
-          (p) => setState(() => _profile = p),
-          onError: (_) => setState(() => _profile = null),
+    _profileSub = widget.backend.watchProfile(widget.uid).listen((p) {
+      ProfilePhoto.show(p?.photo ?? '');
+      setState(() => _profile = p);
+    }, onError: (_) => setState(() => _profile = null));
+    _dataSub = widget.backend.watch(widget.uid).listen((d) {
+      _announceAlerts(d);
+      _setState(TeacherState.data(d));
+    }, onError: (Object e) => _setState(TeacherState.error(e)));
+  }
+
+  /// Un estudiante canceló o rechazó mientras la app está abierta: además
+  /// del punto en la campana, se muestra un mensaje.
+  void _announceAlerts(TeacherSnapshot data) {
+    String key(Enrollment e) => '${e.id}@${e.statusAt?.millisecondsSinceEpoch}';
+    final current = {
+      for (final e in data.alerts) key(e),
+      for (final i in data.unseenIncidents) 'msg:${i.id}',
+    };
+    final known = _knownAlerts;
+    _knownAlerts = current;
+    if (known == null || !mounted) return;
+    final newMessages = data.unseenIncidents
+        .where((i) => !known.contains('msg:${i.id}'))
+        .toList();
+    if (newMessages.isNotEmpty) {
+      final i = newMessages.first;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              '${data.studentName(i.courseId, i.email)} te envió un mensaje'
+              '${newMessages.length > 1 ? ' (y ${newMessages.length - 1} más)' : ''}: '
+              '${i.message}',
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+            ),
+            action: SnackBarAction(
+              label: 'Ver',
+              onPressed: _showActiveSessions,
+            ),
+          ),
         );
-    _dataSub = widget.backend
-        .watch(widget.uid)
-        .listen(
-          (d) => _setState(TeacherState.data(d)),
-          onError: (Object e) => _setState(TeacherState.error(e)),
-        );
+      return;
+    }
+    final fresh = data.alerts.where((e) => !known.contains(key(e))).toList();
+    if (fresh.isEmpty) return;
+    final e = fresh.first;
+    final course = data.courseById(e.courseId)?.name ?? 'la asignatura';
+    final what = e.status == EnrollmentStatus.withdrawn
+        ? 'canceló $course'
+        : 'rechazó la invitación a $course';
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            fresh.length == 1
+                ? '${e.name} $what.'
+                : '${e.name} $what y ${fresh.length - 1} avisos más.',
+          ),
+          action: SnackBarAction(label: 'Ver', onPressed: _showActiveSessions),
+        ),
+      );
   }
 
   void _unsubscribe() {
@@ -132,6 +198,7 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
           enrollments: course == null
               ? const []
               : _state.value.data?.enrollmentsOf(course.id) ?? const [],
+          state: _state,
         ),
       ),
     );
@@ -200,6 +267,7 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
           sessionId: session.id,
           state: _state,
           backend: widget.backend,
+          radio: widget.signalRadio,
           onFinished: (s) => _openSummary(s, replace: true, justFinished: true),
         ),
       ),
@@ -227,91 +295,129 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
     if (goToHistory == true && mounted) _goTo(TeacherBottomNav.historyIndex);
   }
 
+  /// Avisos (campana). Escucha los datos: la lista cambia sola mientras
+  /// está abierta (p. ej. al marcar "Visto" o si llega un aviso nuevo).
   void _showActiveSessions() {
-    final data = _state.value.data;
-    final active = data?.activeSessions ?? const <CourseSession>[];
-    final alerts = data?.alerts ?? const <Enrollment>[];
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (sheetContext) => SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Avisos',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 8),
-              if (active.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 12),
-                  child: Text(
-                    'No tienes sesiones de asistencia abiertas.',
-                    style: TextStyle(color: AppColors.textMuted),
-                  ),
+      builder: (sheetContext) => ValueListenableBuilder<TeacherState>(
+        valueListenable: _state,
+        builder: (_, state, _) => _alertsSheet(sheetContext, state.data),
+      ),
+    );
+  }
+
+  Widget _alertsSheet(BuildContext sheetContext, TeacherSnapshot? data) {
+    final active = data?.activeSessions ?? const <CourseSession>[];
+    final alerts = data?.alerts ?? const <Enrollment>[];
+    final messages = data?.unseenIncidents ?? const <Incident>[];
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Avisos',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 8),
+            if (active.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: Text(
+                  'No tienes sesiones de asistencia abiertas.',
+                  style: TextStyle(color: AppColors.textMuted),
                 ),
-              for (final s in active)
+              ),
+            for (final s in active)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.sensors, color: AppColors.primary),
+                title: Text(
+                  data!.courseById(s.courseId)?.name ?? 'Asignatura',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text(
+                  '${data.reportFor(s).present} presentes'
+                  '${s.isOpen ? '' : ' · registro cerrado'}',
+                ),
+                trailing: FilledButton(
+                  onPressed: () {
+                    Navigator.pop(sheetContext);
+                    _openSession(s);
+                  },
+                  child: const Text('Abrir'),
+                ),
+              ),
+            if (messages.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              const Text(
+                'Mensajes de estudiantes',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+              ),
+              for (final i in messages)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.sensors, color: AppColors.primary),
+                  leading: const Icon(
+                    Icons.support_agent,
+                    color: AppColors.primary,
+                  ),
                   title: Text(
-                    data!.courseById(s.courseId)?.name ?? 'Asignatura',
+                    '${data!.studentName(i.courseId, i.email)} · '
+                    '${data.courseById(i.courseId)?.name ?? 'Asignatura'}',
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                   subtitle: Text(
-                    '${data.reportFor(s).present} presentes'
-                    '${s.isOpen ? '' : ' · registro cerrado'}',
+                    '${i.message}\n'
+                    '${shortDate(i.createdAt)}, ${time12h(i.createdAt)}',
                   ),
-                  trailing: FilledButton(
-                    onPressed: () {
-                      Navigator.pop(sheetContext);
-                      _openSession(s);
-                    },
-                    child: const Text('Abrir'),
+                  isThreeLine: true,
+                  trailing: TextButton(
+                    onPressed: () => runTeacherAction(
+                      context,
+                      () => widget.backend.markIncidentSeen(i),
+                    ),
+                    child: const Text('Visto'),
                   ),
                 ),
-              if (alerts.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                const Text(
-                  'Avisos de estudiantes',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-                ),
-                for (final e in alerts)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(
-                      e.status == EnrollmentStatus.withdrawn
-                          ? Icons.person_remove_outlined
-                          : Icons.cancel_schedule_send_outlined,
-                      color: AppColors.required,
-                    ),
-                    title: Text(
-                      e.name,
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    subtitle: Text(
-                      '${e.status == EnrollmentStatus.withdrawn ? 'Canceló' : 'Rechazó la invitación a'} '
-                      '${data!.courseById(e.courseId)?.name ?? 'la asignatura'}',
-                    ),
-                    trailing: TextButton(
-                      onPressed: () {
-                        Navigator.pop(sheetContext);
-                        runTeacherAction(
-                          context,
-                          () => widget.backend.markAlertSeen(e),
-                        );
-                      },
-                      child: const Text('Visto'),
-                    ),
-                  ),
-              ],
             ],
-          ),
+            if (alerts.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              const Text(
+                'Avisos de estudiantes',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+              ),
+              for (final e in alerts)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    e.status == EnrollmentStatus.withdrawn
+                        ? Icons.person_remove_outlined
+                        : Icons.cancel_schedule_send_outlined,
+                    color: AppColors.required,
+                  ),
+                  title: Text(
+                    e.name,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: Text(
+                    '${e.status == EnrollmentStatus.withdrawn ? 'Canceló' : 'Rechazó la invitación a'} '
+                    '${data!.courseById(e.courseId)?.name ?? 'la asignatura'}',
+                  ),
+                  trailing: TextButton(
+                    onPressed: () => runTeacherAction(
+                      context,
+                      () => widget.backend.markAlertSeen(e),
+                    ),
+                    child: const Text('Visto'),
+                  ),
+                ),
+            ],
+          ],
         ),
       ),
     );
@@ -398,6 +504,7 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
         );
       default:
         return TeacherProfileTab(
+          uid: widget.uid,
           displayName: _name,
           email: widget.email,
           profile: _profile,
@@ -417,7 +524,8 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
         campus: _profile?.campus ?? '',
         pendingSessions:
             (state.data?.activeSessions.length ?? 0) +
-            (state.data?.alerts.length ?? 0),
+            (state.data?.alerts.length ?? 0) +
+            (state.data?.unseenIncidents.length ?? 0),
         onNotifications: _showActiveSessions,
       ),
       body: body,

@@ -10,6 +10,7 @@ class Incident {
     required this.message,
     required this.createdAt,
     this.sessionId,
+    this.teacherSeen = false,
   });
 
   final String id;
@@ -22,6 +23,20 @@ class Incident {
   final String message;
   final DateTime createdAt;
 
+  /// El docente ya lo vio en la campana ("Visto").
+  final bool teacherSeen;
+
+  Incident markSeen() => Incident(
+    id: id,
+    studentUid: studentUid,
+    email: email,
+    courseId: courseId,
+    message: message,
+    createdAt: createdAt,
+    sessionId: sessionId,
+    teacherSeen: true,
+  );
+
   factory Incident.fromMap(String id, Map<String, dynamic> map) {
     final ts = map['createdAt'];
     return Incident(
@@ -32,6 +47,7 @@ class Incident {
       sessionId: map['sessionId'] as String?,
       message: map['message'] as String? ?? '',
       createdAt: ts is Timestamp ? ts.toDate() : DateTime.now(),
+      teacherSeen: map['teacherSeen'] == true,
     );
   }
 }

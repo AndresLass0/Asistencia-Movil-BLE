@@ -69,6 +69,12 @@ class UserProfileService {
   static Future<void> updateBleEnabled(String uid, bool enabled) =>
       _users.doc(uid).update({'bleEnabled': enabled});
 
+  /// Guarda la foto de perfil (base64) o la quita (null).
+  static Future<void> updatePhoto(String uid, String? photo) => _users
+      .doc(uid)
+      .update({'photo': photo ?? FieldValue.delete()})
+      .timeout(const Duration(seconds: 15));
+
   /// Perfil del usuario en tiempo real (null si no existe el documento,
   /// p. ej. cuentas creadas antes de guardar perfiles).
   static Stream<UserProfile?> watch(String uid) => _users

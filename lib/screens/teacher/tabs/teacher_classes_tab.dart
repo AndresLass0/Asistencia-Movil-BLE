@@ -5,7 +5,6 @@ import '../../../core/date_format.dart';
 import '../../../models/academic_snapshot.dart';
 import '../../../models/course.dart';
 import '../../../models/course_session.dart';
-import '../../../models/enrollment.dart';
 import '../../../models/teacher_snapshot.dart';
 import '../../../widgets/app_card.dart';
 import '../../../widgets/percent_ring.dart';
@@ -117,11 +116,8 @@ class TeacherClassesTab extends StatelessWidget {
             _CourseCard(
               course: c,
               report: data.reportForCourse(c),
-              enrolled: data.enrolledCount(c.id),
-              invited: data
-                  .currentListOf(c.id)
-                  .where((e) => e.status == EnrollmentStatus.invited)
-                  .length,
+              enrolled: data.joinedCount(c.id),
+              invited: data.awaitingCount(c.id),
               active: data.activeSessionFor(c.id),
               isPast: c.period != period,
               onEdit: () => onEdit(c),
@@ -446,7 +442,8 @@ class _CourseCard extends StatelessWidget {
   final Course course;
   final CourseReport report;
 
-  /// Matriculados e invitaciones pendientes.
+  /// Inscritos (ya en la app) y por confirmar (invitaciones sin aceptar o
+  /// sin entrar todavía a la app).
   final int enrolled;
   final int invited;
   final CourseSession? active;
@@ -531,8 +528,8 @@ class _CourseCard extends StatelessWidget {
                 child: Text(
                   enrolled == 0 && invited == 0
                       ? 'Sin estudiantes en la lista'
-                      : '$enrolled ${enrolled == 1 ? 'estudiante' : 'estudiantes'}'
-                            '${invited > 0 ? ' · $invited ${invited == 1 ? 'invitación' : 'invitaciones'}' : ''}'
+                      : '$enrolled ${enrolled == 1 ? 'inscrito' : 'inscritos'}'
+                            '${invited > 0 ? ' · $invited por confirmar' : ''}'
                             ' · ${report.heldSessions.length} sesiones',
                   style: const TextStyle(color: AppColors.hint),
                 ),

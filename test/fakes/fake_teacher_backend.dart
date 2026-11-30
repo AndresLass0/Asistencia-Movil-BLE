@@ -78,6 +78,9 @@ class FakeTeacherBackend extends TeacherBackend {
             : EnrollmentSource.import,
         teacherUid: uid,
         statusAt: DateTime(2000),
+        // Los matriculados ya entraron a la app; las invitaciones aún no
+        // le llegan al estudiante.
+        studentSeenAt: i > count - invited ? null : DateTime(2000),
       ),
   ];
 
@@ -176,6 +179,7 @@ class FakeTeacherBackend extends TeacherBackend {
         teacherUid: uid,
         statusAt: _now.subtract(const Duration(days: 1)),
         teacherSeen: false,
+        studentSeenAt: DateTime(2000),
       ),
     ]);
 
@@ -353,6 +357,64 @@ class FakeTeacherBackend extends TeacherBackend {
   }
 
   @override
+  Future<void> renewInvitation(Enrollment enrollment) async {
+    renewed.add(enrollment.email);
+    final i = _enrollments.indexWhere((e) => e.id == enrollment.id);
+    if (i >= 0) {
+      _enrollments[i] = _enrollments[i].copyWith(
+        statusAt: DateTime.now(),
+        clearStudentSeen: true,
+      );
+    }
+    _emit();
+  }
+
+  /// Simula que el estudiante [email] cambia su matrícula (p. ej. cancela).
+  void studentSets(String email, EnrollmentStatus status) {
+    final i = _enrollments.indexWhere((e) => e.email == email);
+    _enrollments[i] = _enrollments[i].copyWith(
+      status: status,
+      statusAt: DateTime.now(),
+      teacherSeen: false,
+    );
+    _emit();
+  }
+
+  @override
+  Future<bool> isRegistered(String email, String code) async {
+    return registeredCodes[code] == email.trim().toLowerCase();
+  }
+
+  /// Última foto guardada (para las pruebas).
+  String? photo;
+
+  @override
+  Future<void> updatePhoto(String uid, String? photo) async =>
+      this.photo = photo;
+
+  @override
+  Future<void> markIncidentSeen(Incident incident) async {
+    final i = _incidents.indexWhere((x) => x.id == incident.id);
+    if (i >= 0) _incidents[i] = _incidents[i].markSeen();
+    _emit();
+  }
+
+  /// Simula que un estudiante envía un mensaje al docente.
+  void studentReports(Incident incident) {
+    _incidents.add(incident);
+    _emit();
+  }
+
+  /// Códigos ya registrados en la app: código → correo (para las pruebas).
+  final Map<String, String> registeredCodes = {};
+
+  @override
+  Future<String?> emailForCode(String code) async => registeredCodes[code];
+
+  /// Correos con la invitación renovada (para las pruebas).
+  final List<String> renewed = [];
+
+  @override
   Future<CourseSession> startSession(Course course, int minutes) async {
     final now = DateTime.now();
     final s = CourseSession(
@@ -367,6 +429,16 @@ class FakeTeacherBackend extends TeacherBackend {
     _emit();
     return s;
   }
+
+  /// Códigos guardados por el emisor: (sesión, vigente, anterior).
+  final publishedSignals = <(String, String, String)>[];
+
+  @override
+  Future<void> publishClassSignal(
+    String sessionId, {
+    required String current,
+    required String previous,
+  }) async => publishedSignals.add((sessionId, current, previous));
 
   @override
   Future<void> closeSession(String sessionId) async {

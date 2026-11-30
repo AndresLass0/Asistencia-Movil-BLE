@@ -5,6 +5,7 @@ import '../../../models/teacher_snapshot.dart';
 import '../../../models/user_profile.dart';
 import '../../../services/teacher_backend.dart';
 import '../../../widgets/app_card.dart';
+import '../../../widgets/editable_avatar.dart';
 import '../../../widgets/primary_button.dart';
 import '../../../widgets/section_header.dart';
 import '../../../widgets/status_chip.dart';
@@ -20,8 +21,10 @@ class TeacherProfileTab extends StatelessWidget {
     required this.profile,
     required this.state,
     required this.backend,
+    this.uid = '',
   });
 
+  final String uid;
   final String displayName;
   final String email;
   final UserProfile? profile;
@@ -65,14 +68,9 @@ class TeacherProfileTab extends StatelessWidget {
           padding: const EdgeInsets.all(22),
           child: Column(
             children: [
-              const CircleAvatar(
-                radius: 40,
-                backgroundColor: AppColors.chip,
-                child: Icon(
-                  Icons.co_present_outlined,
-                  size: 38,
-                  color: AppColors.primary,
-                ),
+              EditableAvatar(
+                size: 80,
+                onSave: (photo) => backend.updatePhoto(uid, photo),
               ),
               const SizedBox(height: 12),
               Text(
@@ -237,23 +235,20 @@ class TeacherProfileTab extends StatelessWidget {
                       children: [
                         Expanded(
                           child: Text(
-                            'Emisión desde el aula',
+                            'Señal de la clase',
                             style: TextStyle(fontWeight: FontWeight.w800),
                           ),
                         ),
-                        StatusChip(
-                          label: 'Próximamente',
-                          background: AppColors.grayChip,
-                          foreground: AppColors.hint,
-                        ),
+                        StatusChip(label: 'Activa'),
                       ],
                     ),
                     SizedBox(height: 4),
                     Text(
-                      'Aún no disponible: hoy la asistencia se valida con la '
-                      'sesión que inicias y su tiempo de registro. La '
-                      'calibración de la señal llegará con la verificación '
-                      'por proximidad.',
+                      'Al iniciar una sesión, tu celular emite por Bluetooth '
+                      'la señal de la clase y los estudiantes la necesitan '
+                      'para registrarse. Mantén abierta la pantalla de la '
+                      'sesión y el Bluetooth encendido. En iPhone, la app '
+                      'debe estar en primer plano.',
                       style: TextStyle(
                         fontSize: 12.5,
                         color: AppColors.textMuted,

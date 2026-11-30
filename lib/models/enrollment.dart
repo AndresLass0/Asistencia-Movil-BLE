@@ -33,7 +33,9 @@ enum EnrollmentStatus {
   }
 
   /// El estudiante puede ver la asignatura (sus datos o su historial).
-  bool get studentCanSee => this != declined;
+  /// Si el docente lo quitó de la lista (o no venía en la lista importada),
+  /// la asignatura desaparece de su app (decisión del 2026-11-29).
+  bool get studentCanSee => this != declined && this != removed;
 
   /// Aparece en las listas actuales del docente (matriculados e invitados).
   bool get isCurrent => this == active || this == invited;
@@ -71,6 +73,7 @@ class Enrollment {
     this.createdAt,
     this.statusAt,
     this.teacherSeen = true,
+    this.studentSeenAt,
   });
 
   final String courseId;
@@ -89,6 +92,22 @@ class Enrollment {
   /// false cuando el estudiante rechazó o canceló y el docente aún no lo vio.
   final bool teacherSeen;
 
+  /// Cuándo la app del estudiante recibió esta matrícula (entró con su
+  /// cuenta y la vio). null = todavía no: no se ha registrado en la app o
+  /// no ha vuelto a entrar. Al renovar una invitación se borra.
+  final DateTime? studentSeenAt;
+
+  /// La app del estudiante ya recibió la matrícula o la invitación.
+  bool get delivered => studentSeenAt != null;
+
+  /// Inscrito de verdad: matriculado y ya entró a la app con su cuenta.
+  bool get isJoined => isActive && delivered;
+
+  /// Falta el estudiante: invitación sin aceptar, o matriculado (del Excel)
+  /// que todavía no entra a la app. Va en la sección "Por confirmar".
+  bool get awaitingStudent =>
+      status == EnrollmentStatus.invited || (isActive && !delivered);
+
   static String docId(String courseId, String email) =>
       '${courseId}_${email.trim().toLowerCase()}';
 
@@ -102,18 +121,27 @@ class Enrollment {
       (status == EnrollmentStatus.withdrawn ||
           status == EnrollmentStatus.declined);
 
-  /// Si el estudiante debía asistir a [session] (para contar faltas).
+  /// Si el estudiante debía asistir a [session] (para contar faltas y
+  /// para la planilla del docente).
   ///
-  /// - Matriculado: las sesiones que terminaron después de matricularse.
-  /// - Canceló o salió de la lista: las que empezaron antes de ese cambio.
+  /// Solo cuenta desde que es **inscrito de verdad**: entró a la app con su
+  /// cuenta ([studentSeenAt]). Antes de eso (p. ej. viene del Excel y aún no
+  /// se registra) no aparece en la planilla ni acumula faltas.
+  /// - Matriculado: las sesiones que terminaron después de matricularse y de
+  ///   entrar a la app.
+  /// - Canceló o salió de la lista: las que empezaron antes de ese cambio
+  ///   (y terminaron después de entrar a la app).
   /// - Invitación o rechazo: ninguna.
   bool expectedAt(CourseSession session) {
+    final seen = studentSeenAt;
+    if (seen == null) return false;
+    final end = session.closedAt ?? session.endsAt;
+    bool endsAfter(DateTime t) => end == null || t.isBefore(end);
+    if (!endsAfter(seen)) return false;
     final changed = statusAt;
     switch (status) {
       case EnrollmentStatus.active:
-        if (changed == null) return true;
-        final end = session.closedAt ?? session.endsAt;
-        return end == null || changed.isBefore(end);
+        return changed == null || endsAfter(changed);
       case EnrollmentStatus.withdrawn:
       case EnrollmentStatus.removed:
         return changed != null && session.startsAt.isBefore(changed);
@@ -143,6 +171,7 @@ class Enrollment {
     createdAt: createdAt,
     statusAt: statusAt,
     teacherSeen: teacherSeen,
+    studentSeenAt: studentSeenAt,
   );
 
   Enrollment copyWith({
@@ -153,6 +182,8 @@ class Enrollment {
     EnrollmentSource? source,
     DateTime? statusAt,
     bool? teacherSeen,
+    DateTime? studentSeenAt,
+    bool clearStudentSeen = false,
   }) => Enrollment(
     courseId: courseId,
     email: email,
@@ -165,6 +196,9 @@ class Enrollment {
     createdAt: createdAt,
     statusAt: statusAt ?? this.statusAt,
     teacherSeen: teacherSeen ?? this.teacherSeen,
+    studentSeenAt: clearStudentSeen
+        ? null
+        : studentSeenAt ?? this.studentSeenAt,
   );
 
   static Enrollment? tryParse(Map<String, dynamic> map) {
@@ -185,6 +219,7 @@ class Enrollment {
       createdAt: read(map['createdAt']),
       statusAt: read(map['statusAt']),
       teacherSeen: map['teacherSeen'] != false,
+      studentSeenAt: read(map['studentSeenAt']),
     );
   }
 }

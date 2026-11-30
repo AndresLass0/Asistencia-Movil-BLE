@@ -77,7 +77,11 @@ service cloud.firestore {
       allow update: if signedIn()
         && request.auth.uid == uid
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['program', 'semester', 'campus', 'settings', 'bleEnabled'])
+             .hasOnly(['program', 'semester', 'campus', 'settings', 'bleEnabled', 'photo'])
+        // Foto de perfil: JPEG pequeño en base64 (la app la reduce a 256 px).
+        && (!('photo' in request.resource.data)
+            || (request.resource.data.photo is string
+                && request.resource.data.photo.size() <= 150000))
         && (!('program' in request.resource.data) || request.resource.data.program is string)
         && (!('campus' in request.resource.data) || request.resource.data.campus is string)
         && (!('semester' in request.resource.data)
@@ -151,7 +155,7 @@ service cloud.firestore {
         && ((resource == null && verified())
             || resource.data.get('teacherUid', '') == request.auth.uid
             || (verified()
-                && myEnrollmentStatus(courseId) in ['active', 'invited', 'withdrawn', 'removed']));
+                && myEnrollmentStatus(courseId) in ['active', 'invited', 'withdrawn']));
       allow create: if isTeacher()
         && validCourse(request.resource.data)
         && request.resource.data.createdAt == request.time;
@@ -181,8 +185,21 @@ service cloud.firestore {
     // Cambios de estado que puede hacer el docente.
     function teacherTransition(from, to) {
       return (from in ['invited', 'removed'] && to == 'active')
-        || (from in ['declined', 'withdrawn', 'removed'] && to == 'invited')
+        // Quien canceló (withdrawn) no puede volver a la asignatura.
+        || (from in ['declined', 'removed'] && to == 'invited')
         || (from in ['active', 'invited'] && to == 'removed');
+    }
+
+    // Nombre y código de una matrícula agregada a mano: el estudiante solo
+    // los puede cambiar por los de su propio perfil (users/{uid}). Los de la
+    // lista importada (oficial) no los toca.
+    function profileSynced() {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['name', 'code'])
+        || (resource.data.source == 'manual'
+            && request.resource.data.name
+               == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name
+            && request.resource.data.code
+               == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.code);
     }
 
     // Matrícula: id "{courseId}_{correo}". El docente dueño la crea (activa
@@ -210,21 +227,44 @@ service cloud.firestore {
         && request.resource.data.statusAt == request.time;
 
       // Docente: datos de la lista, aviso visto y transiciones permitidas.
+      // También renueva una invitación pendiente (statusAt sin cambiar el
+      // estado). Solo puede borrar studentSeenAt (al invitar de nuevo),
+      // nunca ponerlo: eso lo hace la app del estudiante.
       allow update: if resource.data.teacherUid == request.auth.uid
         && teachesCourse(resource.data.courseId)
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['code', 'name', 'program', 'source', 'teacherSeen', 'status', 'statusAt'])
+             .hasOnly(['code', 'name', 'program', 'source', 'teacherSeen', 'status', 'statusAt', 'studentSeenAt'])
+        && !('studentSeenAt' in request.resource.data
+             && request.resource.data.diff(resource.data).affectedKeys().hasAny(['studentSeenAt']))
         && validEnrollmentData(request.resource.data)
         && (request.resource.data.diff(resource.data).affectedKeys().hasAny(['status'])
             ? (teacherTransition(resource.data.status, request.resource.data.status)
                && request.resource.data.statusAt == request.time)
-            : !request.resource.data.diff(resource.data).affectedKeys().hasAny(['statusAt']));
+            : (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['statusAt'])
+               || (resource.data.status == 'invited'
+                   && request.resource.data.statusAt == request.time)));
 
-      // Estudiante: aceptar o rechazar la invitación, o cancelar.
+      // Estudiante: su app marca que recibió la matrícula o la invitación
+      // (y corrige nombre y código si lo invitaron a mano).
+      allow update: if verified()
+        && resource.data.email == myEmail()
+        && resource.data.status in ['active', 'invited']
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['studentSeenAt', 'name', 'code'])
+        && profileSynced()
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['studentSeenAt'])
+            || request.resource.data.studentSeenAt == request.time);
+
+      // Estudiante: aceptar o rechazar la invitación, o cancelar. Puede
+      // marcar a la vez que la recibió (studentSeenAt) y, si lo invitaron a
+      // mano, corregir nombre y código con los de su perfil.
       allow update: if verified()
         && resource.data.email == myEmail()
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['status', 'statusAt', 'teacherSeen'])
+             .hasOnly(['status', 'statusAt', 'teacherSeen', 'studentSeenAt', 'name', 'code'])
+        && profileSynced()
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['studentSeenAt'])
+            || request.resource.data.studentSeenAt == request.time)
         && request.resource.data.statusAt == request.time
         && request.resource.data.teacherSeen == false
         && ((resource.data.status == 'invited'
@@ -260,6 +300,42 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Señal de la clase (BLE): código vigente y anterior de la sesión.
+    // El celular del docente lo cambia cada 30 s, lo guarda aquí y después
+    // lo emite por Bluetooth. Solo el docente dueño lo puede leer: el
+    // estudiante solo lo obtiene captando la señal en el aula.
+    match /sessionBeacons/{sessionId} {
+      allow get: if signedIn()
+        && resource.data.teacherUid == request.auth.uid
+        && isTeacher();
+      allow list, delete: if false;
+      allow create, update: if isTeacher()
+        && sessionDoc(sessionId).data.teacherUid == request.auth.uid
+        && sessionDoc(sessionId).data.status == 'open'
+        && request.resource.data.keys().hasOnly(
+             ['teacherUid', 'current', 'previous', 'rotatedAt'])
+        && request.resource.data.teacherUid == request.auth.uid
+        && request.resource.data.current is string
+        && request.resource.data.current.matches('^[0-9a-f]{16}$')
+        && request.resource.data.previous is string
+        && request.resource.data.previous.matches('^[0-9a-f]{16}$')
+        && request.resource.data.rotatedAt == request.time;
+    }
+
+    function beaconDoc(sessionId) {
+      return get(/databases/$(database)/documents/sessionBeacons/$(sessionId));
+    }
+
+    // El código captado es el vigente o el anterior, y el celular del
+    // docente lo renovó hace menos de 90 s (sigue emitiendo).
+    function validBeacon(sessionId, token) {
+      return token is string
+        && token.matches('^[0-9a-f]{16}$')
+        && exists(/databases/$(database)/documents/sessionBeacons/$(sessionId))
+        && token in [beaconDoc(sessionId).data.current, beaconDoc(sessionId).data.previous]
+        && request.time < beaconDoc(sessionId).data.rotatedAt + duration.value(90, 's');
+    }
+
     // Un celular registra a un solo estudiante por sesión.
     // id = "{sessionId}_{huella}" (SHA-256 del identificador del celular).
     // Se crea en el mismo lote que la asistencia del estudiante; como
@@ -281,8 +357,9 @@ service cloud.firestore {
 
     // Asistencias: id = "{sessionId}_{correo}" => una por estudiante y sesión.
     // - El estudiante la crea con su matrícula activa, la sesión abierta y
-    //   dentro de su ventana (endsAt), desde un celular que no haya
-    //   registrado a otro estudiante en la sesión (sessionDevices).
+    //   dentro de su ventana (endsAt), con el código de la señal de la
+    //   clase captado por Bluetooth (sessionBeacons) y desde un celular que
+    //   no haya registrado a otro estudiante en la sesión (sessionDevices).
     // - El docente dueño puede añadir una asistencia manual (excepción) de
     //   un estudiante matriculado, aunque todavía no tenga cuenta.
     // El estudiante lee las suyas y el docente las de sus asignaturas.
@@ -300,7 +377,7 @@ service cloud.firestore {
           // Registro del estudiante durante la sesión.
           (request.resource.data.keys().hasOnly(
               ['email', 'studentUid', 'courseId', 'sessionId', 'registeredAt',
-               'teacherUid', 'method', 'deviceKey'])
+               'teacherUid', 'method', 'deviceKey', 'beaconToken'])
             && request.resource.data.method == 'session'
             && request.resource.data.email == myEmail()
             && request.resource.data.studentUid == request.auth.uid
@@ -309,6 +386,7 @@ service cloud.firestore {
             && activeIn(request.resource.data.courseId)
             && sessionDoc(request.resource.data.sessionId).data.status == 'open'
             && request.time < sessionDoc(request.resource.data.sessionId).data.get('endsAt', request.time + duration.value(1, 'd'))
+            && validBeacon(request.resource.data.sessionId, request.resource.data.beaconToken)
             && getAfter(/databases/$(database)/documents/sessionDevices/$(request.resource.data.sessionId + '_' + request.resource.data.deviceKey)).data.email == myEmail())
           ||
           // Excepción registrada por el docente.
@@ -356,7 +434,12 @@ service cloud.firestore {
       allow read: if signedIn()
         && resource.data.get('teacherUid', '') == request.auth.uid
         && isTeacher();
-      allow update, delete: if false;
+      // El docente solo puede marcarlo como visto (campana).
+      allow update: if isTeacher()
+        && resource.data.get('teacherUid', '') == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['teacherSeen'])
+        && request.resource.data.teacherSeen == true;
+      allow delete: if false;
     }
   }
 }

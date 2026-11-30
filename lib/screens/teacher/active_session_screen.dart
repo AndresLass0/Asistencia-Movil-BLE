@@ -5,8 +5,10 @@ import 'package:flutter/material.dart';
 import '../../core/app_colors.dart';
 import '../../core/date_format.dart';
 import '../../models/attendance_record.dart';
+import '../../models/class_signal_code.dart';
 import '../../models/course_session.dart';
 import '../../models/teacher_snapshot.dart';
+import '../../services/class_signal.dart';
 import '../../services/teacher_backend.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/app_top_bar.dart';
@@ -18,6 +20,10 @@ import 'teacher_ui.dart';
 /// Sesión de asistencia en curso: cuenta atrás, presentes y pendientes en
 /// vivo, registro manual de excepciones y botón para finalizar.
 ///
+/// Mientras el registro está abierto, el celular emite la **señal de la
+/// clase** por Bluetooth ([ClassSignalEmitter]); sin ella los estudiantes no
+/// pueden registrarse. Se detiene al cerrarse el registro o al salir.
+///
 /// Se actualiza con el [state] compartido por TeacherHomeScreen. Al
 /// finalizar llama a [onFinished] (que muestra el resumen).
 class ActiveSessionScreen extends StatefulWidget {
@@ -27,12 +33,16 @@ class ActiveSessionScreen extends StatefulWidget {
     required this.state,
     required this.backend,
     required this.onFinished,
+    this.radio = const BleClassSignalRadio(),
   });
 
   final String sessionId;
   final ValueNotifier<TeacherState> state;
   final TeacherBackend backend;
   final ValueChanged<CourseSession> onFinished;
+
+  /// Bluetooth del celular (falso en pruebas).
+  final ClassSignalRadio radio;
 
   @override
   State<ActiveSessionScreen> createState() => _ActiveSessionScreenState();
@@ -43,18 +53,51 @@ class _ActiveSessionScreenState extends State<ActiveSessionScreen> {
   String _query = '';
   bool _closing = false;
 
+  late final ClassSignalEmitter _signal = ClassSignalEmitter(
+    sessionId: widget.sessionId,
+    radio: widget.radio,
+    publish: (current, previous) => widget.backend.publishClassSignal(
+      widget.sessionId,
+      current: current,
+      previous: previous,
+    ),
+  );
+
   @override
   void initState() {
     super.initState();
+    _signal.addListener(_onSignal);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _syncSignal();
+    });
     // Refresca la cuenta atrás cada segundo.
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      _syncSignal();
       if (mounted) setState(() {});
     });
+  }
+
+  void _onSignal() {
+    if (mounted) setState(() {});
+  }
+
+  /// Emite solo mientras el registro está abierto. No reintenta solo tras
+  /// un problema: el docente usa "Reintentar".
+  void _syncSignal() {
+    final session = widget.state.value.data?.sessionById(widget.sessionId);
+    final open = session != null && session.isOpenAt(DateTime.now());
+    if (open && _signal.status == EmitterStatus.idle) {
+      _signal.start();
+    } else if (!open && _signal.isActive) {
+      _signal.stop();
+    }
   }
 
   @override
   void dispose() {
     _ticker?.cancel();
+    _signal.removeListener(_onSignal);
+    _signal.dispose();
     super.dispose();
   }
 
@@ -75,7 +118,10 @@ class _ActiveSessionScreenState extends State<ActiveSessionScreen> {
     );
     if (!mounted) return;
     setState(() => _closing = false);
-    if (done) widget.onFinished(report.session);
+    if (done) {
+      _signal.stop(); // no hace falta esperar: también se detiene al salir
+      widget.onFinished(report.session);
+    }
   }
 
   Future<void> _markPresent(CourseSession session, AttendanceRow row) async {
@@ -210,28 +256,12 @@ class _ActiveSessionScreenState extends State<ActiveSessionScreen> {
                   ],
                 ),
               if (course.location.isNotEmpty) const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.background,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: const Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(Icons.sensors, color: AppColors.primary),
-                    SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        'Los estudiantes matriculados registran su asistencia '
-                        'desde la app mientras el registro esté abierto. La '
-                        'verificación por proximidad (Bluetooth) aún no está '
-                        'disponible.',
-                        style: TextStyle(fontSize: 12.5, color: AppColors.hint),
-                      ),
-                    ),
-                  ],
-                ),
+              _SignalPanel(
+                status: _signal.status,
+                detail: _signal.errorDetail,
+                tag: ClassSignalCode.tagFor(widget.sessionId),
+                open: open,
+                onRetry: open ? _signal.retry : null,
               ),
               const SizedBox(height: 14),
               Row(
@@ -454,6 +484,179 @@ class _StudentTile extends StatelessWidget {
             if (trailing != null) ...[const SizedBox(width: 6), trailing!],
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Estado de la señal de la clase que emite este celular.
+class _SignalPanel extends StatelessWidget {
+  const _SignalPanel({
+    required this.status,
+    required this.open,
+    required this.onRetry,
+    this.detail,
+    this.tag,
+  });
+
+  /// Etiqueta de la sesión en la señal (la misma que ve el estudiante en
+  /// "Probar la señal").
+  final String? tag;
+
+  final EmitterStatus status;
+
+  /// Detalle técnico del error del Bluetooth (si lo hay).
+  final String? detail;
+  final bool open;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final (IconData icon, Color color, String title, String message) = !open
+        ? (
+            Icons.sensors_off,
+            AppColors.hint,
+            'Señal de la clase detenida',
+            'El registro está cerrado: el celular ya no emite la señal.',
+          )
+        : switch (status) {
+            EmitterStatus.idle || EmitterStatus.starting => (
+              Icons.sensors,
+              AppColors.primary,
+              'Iniciando la señal de la clase…',
+              'Si el celular lo pide, permite el uso de Bluetooth.',
+            ),
+            EmitterStatus.emitting => (
+              Icons.sensors,
+              AppColors.primary,
+              'Emitiendo la señal de la clase',
+              'Los estudiantes registran su asistencia cuando su celular la '
+                  'detecta. Mantén esta pantalla abierta y el Bluetooth '
+                  'encendido. El código cambia cada 30 segundos.',
+            ),
+            EmitterStatus.offline => (
+              Icons.wifi_off,
+              AppColors.danger,
+              'Sin conexión',
+              'La señal no se pudo actualizar. Los estudiantes no podrán '
+                  'registrarse hasta que vuelva la conexión a internet.',
+            ),
+            EmitterStatus.rejected => (
+              Icons.gpp_bad_outlined,
+              AppColors.danger,
+              'El servidor rechazó la señal',
+              'No se tiene permiso para guardar el código de la señal, así '
+                  'que los estudiantes no podrán registrarse solos. Revisa '
+                  'que estén publicadas las reglas de Firestore actualizadas '
+                  'y toca Reintentar.',
+            ),
+            EmitterStatus.bluetoothOff => (
+              Icons.bluetooth_disabled,
+              AppColors.danger,
+              'El Bluetooth está apagado',
+              'Enciéndelo y toca Reintentar. Sin la señal, los estudiantes no '
+                  'pueden registrarse.',
+            ),
+            EmitterStatus.permissionDenied => (
+              Icons.bluetooth_disabled,
+              AppColors.danger,
+              'Falta el permiso de Bluetooth',
+              'Permite "Dispositivos cercanos" (Bluetooth) para BioAsistencia '
+                  'en los ajustes del celular y toca Reintentar.',
+            ),
+            EmitterStatus.unsupported => (
+              Icons.sensors_off,
+              AppColors.danger,
+              'Este dispositivo no puede emitir la señal',
+              'Los estudiantes no podrán registrarse solos. Abre la sesión '
+                  'desde un celular con Bluetooth o regístralos como '
+                  'excepción.',
+            ),
+            EmitterStatus.failed || EmitterStatus.stopped => (
+              Icons.sensors_off,
+              AppColors.danger,
+              'No se pudo emitir la señal',
+              'Toca Reintentar. Si el problema sigue, reinicia el Bluetooth '
+                  'del celular.',
+            ),
+          };
+    final canRetry =
+        open &&
+        onRetry != null &&
+        status != EmitterStatus.idle &&
+        status != EmitterStatus.starting &&
+        status != EmitterStatus.emitting;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, color: color),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                        color: color,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      message,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: AppColors.hint,
+                      ),
+                    ),
+                    if (open && tag != null && status == EmitterStatus.emitting)
+                      Text(
+                        'Etiqueta de la sesión: $tag',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                    if (open &&
+                        detail != null &&
+                        status != EmitterStatus.emitting) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        'Detalle: $detail',
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (canRetry)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: onRetry,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Reintentar'),
+              ),
+            ),
+        ],
       ),
     );
   }

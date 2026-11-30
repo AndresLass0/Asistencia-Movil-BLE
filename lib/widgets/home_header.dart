@@ -92,8 +92,8 @@ class HomeHeader extends StatelessWidget implements PreferredSizeWidget {
                 const SizedBox(width: 4),
                 IconButton(
                   tooltip: pendingSessions > 0
-                      ? 'Sesiones abiertas: $pendingSessions'
-                      : 'Sin sesiones abiertas',
+                      ? 'Avisos: $pendingSessions'
+                      : 'Sin avisos',
                   onPressed: onNotifications,
                   icon: Stack(
                     clipBehavior: Clip.none,

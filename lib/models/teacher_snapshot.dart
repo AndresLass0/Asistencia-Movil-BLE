@@ -74,8 +74,12 @@ class StudentStanding {
       ? null
       : (course.maxAbsences! - absences).clamp(0, course.maxAbsences!);
 
-  /// Mismo criterio que la alerta del estudiante: 1 falta o menos restante.
+  /// Mismo criterio que la alerta del estudiante: 1 falta o menos restante
+  /// (incluye a quien ya perdió por fallas).
   bool get atRisk => remaining != null && remaining! <= 1;
+
+  /// Amarillo (le queda 1 o ninguna) o rojo (perdió por fallas).
+  AbsenceLevel get level => course.absenceLevel(absences);
 }
 
 /// Resumen de una asignatura del docente.
@@ -92,7 +96,7 @@ class CourseReport {
   final Course course;
   final List<CourseSession> heldSessions;
 
-  /// Estudiantes matriculados ahora.
+  /// Estudiantes inscritos ahora (sin los "por confirmar").
   final int enrolled;
 
   /// Asistencias en las sesiones realizadas.
@@ -287,9 +291,19 @@ class TeacherSnapshot {
       if (e.status.isCurrent) e,
   ];
 
-  /// Matriculados ahora.
-  int enrolledCount(String courseId) =>
-      enrollmentsOf(courseId).where((e) => e.isActive).length;
+  /// Estudiantes de la asignatura para resúmenes y reportes: solo los
+  /// **inscritos** (matriculados que ya entraron a la app). Los "por
+  /// confirmar" no cuentan (decisión del 2026-11-29).
+  int enrolledCount(String courseId) => joinedCount(courseId);
+
+  /// Inscritos de verdad: matriculados que ya entraron a la app.
+  int joinedCount(String courseId) =>
+      enrollmentsOf(courseId).where((e) => e.isJoined).length;
+
+  /// Por confirmar: invitaciones sin aceptar y matriculados que todavía no
+  /// entran a la app.
+  int awaitingCount(String courseId) =>
+      enrollmentsOf(courseId).where((e) => e.awaitingStudent).length;
 
   Enrollment? enrollmentFor(String courseId, String email) {
     for (final e in enrollmentsOf(courseId)) {
@@ -297,6 +311,13 @@ class TeacherSnapshot {
     }
     return null;
   }
+
+  /// Mensajes (incidencias) de estudiantes que el docente aún no vio, el más
+  /// reciente primero.
+  List<Incident> get unseenIncidents => [
+    for (final i in incidents)
+      if (!i.teacherSeen) i,
+  ];
 
   /// Avisos para el docente: rechazos y cancelaciones sin revisar, el más
   /// reciente primero.
@@ -309,7 +330,7 @@ class TeacherSnapshot {
 
   /// Si el estudiante debía estar en la planilla de [session].
   bool _expected(Enrollment e, CourseSession session) =>
-      e.expectedAt(session) || (e.isActive && session.isOpenAt(now));
+      e.expectedAt(session) || (e.isJoined && session.isOpenAt(now));
 
   SessionReport reportFor(CourseSession session) {
     final course =
@@ -362,13 +383,16 @@ class TeacherSnapshot {
     }
     final standings = <StudentStanding>[
       for (final st in enrollmentsOf(course.id))
-        if (st.isActive)
+        if (st.isJoined)
           () {
             var attended = 0, absences = 0;
             for (final s in held) {
               if (recordsFor(s.id).containsKey(st.email)) {
                 attended++;
-              } else if (st.expectedAt(s)) {
+              } else if (st.expectedAt(s) &&
+                  justificationFor(s.id, st.email)?.status !=
+                      AbsenceStatus.justified) {
+                // La inasistencia justificada no cuenta como falta.
                 absences++;
               }
             }

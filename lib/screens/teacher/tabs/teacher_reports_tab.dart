@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/app_colors.dart';
 import '../../../core/date_format.dart';
+import '../../../models/course.dart';
 import '../../../models/teacher_snapshot.dart';
 import '../../../widgets/app_card.dart';
 import '../../../widgets/percent_ring.dart';
@@ -223,8 +224,9 @@ class _TeacherReportsTabState extends State<TeacherReportsTab> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Estudiantes a los que les queda 1 falta o menos, en las '
-                'asignaturas que tienen definidas las faltas permitidas.',
+                'Estudiantes a los que les queda 1 falta o menos (amarillo) '
+                'o que ya superaron las faltas permitidas (rojo), en las '
+                'asignaturas que las tienen definidas.',
                 style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
               ),
               const SizedBox(height: 10),
@@ -236,8 +238,8 @@ class _TeacherReportsTabState extends State<TeacherReportsTab> {
                     contentPadding: EdgeInsets.zero,
                     leading: InitialsAvatar(
                       initials: st.student.initials,
-                      color: AppColors.danger,
-                      background: AppColors.dangerSoft,
+                      color: absenceColor(st.level),
+                      background: absenceSoftColor(st.level),
                     ),
                     title: Text(st.student.name),
                     subtitle: Text(
@@ -247,10 +249,14 @@ class _TeacherReportsTabState extends State<TeacherReportsTab> {
                       ' de ${st.course.maxAbsences} permitidas',
                     ),
                     trailing: Text(
-                      st.percent == null ? '—' : '${st.percent}%',
-                      style: const TextStyle(
+                      st.level == AbsenceLevel.lost
+                          ? 'Perdió'
+                          : st.percent == null
+                          ? '—'
+                          : '${st.percent}%',
+                      style: TextStyle(
                         fontWeight: FontWeight.w800,
-                        color: AppColors.danger,
+                        color: absenceColor(st.level),
                       ),
                     ),
                   ),
